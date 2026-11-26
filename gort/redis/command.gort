@@ -20,12 +20,12 @@ enum Command {
             Subscribe(_) -> { return "subscribe" }
             Unsubscribe(_) -> { return "unsubscribe" }
             Ping(_) -> { return "ping" }
-            Unknown(n) -> { return n.toString() }
+            Unknown(n) -> { return String.toString(n) }
         }
     }
 
     // The command in `r.frame()`. Wrong shapes are ProtocolErrors (the original: EndOfStream or "expected end of frame" errors that end the connection).
-    static fn parse(r: Ref<Reader>, lim: Ref<Limits>): Command throws ProtocolError {
+    static fn parse(r: ref Reader, lim: shared Limits): Command throws ProtocolError {
         let a = r.frame()
         let name = text(r, 0)
         if (name.equalsIgnoreCase("get")) {
@@ -64,12 +64,12 @@ enum Command {
     }
 }
 
-fn expectCount(a: Ref<Args>, n: usize) throws ProtocolError {
+fn expectCount(a: ref Args, n: usize) throws ProtocolError {
     if (a.count != n) throw ProtocolError("protocol error; wrong number of arguments")
 }
 
 // An argument as bytes: simple or bulk (the original's next_bytes).
-fn blob(r: Ref<Reader>, i: usize): Array<u8> throws ProtocolError {
+fn blob(r: ref Reader, i: usize): Array<u8> throws ProtocolError {
     let arg = r.frame().items[i]
     switch (arg.kind) {
         Simple, Bulk -> { return r.bytes(arg) }
@@ -78,19 +78,19 @@ fn blob(r: Ref<Reader>, i: usize): Array<u8> throws ProtocolError {
 }
 
 // A command name or key: bytes that must be valid UTF-8 (the original's next_string), and at most maxKey long when it is a key.
-fn text(r: Ref<Reader>, i: usize): Array<u8> throws ProtocolError {
+fn text(r: ref Reader, i: usize): Array<u8> throws ProtocolError {
     let b = blob(r, i)
     if (!b.isUtf8()) throw ProtocolError("protocol error; invalid string")
     return b
 }
-fn key(r: Ref<Reader>, i: usize, lim: Ref<Limits>): Array<u8> throws ProtocolError {
+fn key(r: ref Reader, i: usize, lim: shared Limits): Array<u8> throws ProtocolError {
     let b = text(r, i)
     if (b.length > lim.maxKey) throw ProtocolError("protocol error; key too long")
     return b
 }
 
 // An integer argument: an integer element, or digits in a simple/bulk one (the original's next_int).
-fn number(r: Ref<Reader>, i: usize): u64 throws ProtocolError {
+fn number(r: ref Reader, i: usize): u64 throws ProtocolError {
     let arg = r.frame().items[i]
     switch (arg.kind) {
         Integer -> { return arg.number }

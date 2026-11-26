@@ -12,7 +12,7 @@ const PER_TURN: usize = 64                               // commands one connect
 // ---------- accept loop and shutdown ----------
 // Connections are children of one scope. Leaving the scope (when `shutdown` is set) waits for every child, and each child leaves its loop
 // when it sees the flag: that is the whole of the original's Shutdown + broadcast + mpsc "completion" + Semaphore dance.
-fn serve(listener: Ref<Listener>, db: Ref<Db>, lim: Ref<Limits>, shutdown: Ref<Flag>, live: Ref<Limiter>) {
+fn serve(listener: Ref<Listener>, db: shared Db, lim: shared Limits, shutdown: Ref<Flag>, live: Ref<Limiter>) {
     scope {
         var backoff = 1
         while (!shutdown.isSet()) {
@@ -39,7 +39,7 @@ fn refuse(conn: Conn) {
 
 // ---------- one connection ----------
 // A vthread's root: handles its own errors, so it declares no `throws`.
-fn runConnection(conn: Conn, db: Ref<Db>, lim: Ref<Limits>, shutdown: Ref<Flag>, live: Ref<Limiter>) {
+fn runConnection(conn: Conn, db: shared Db, lim: shared Limits, shutdown: Ref<Flag>, live: Ref<Limiter>) {
     var reader = Reader.of(conn, lim)
     var writer = Writer.of(conn)
     try {
@@ -57,11 +57,11 @@ fn runConnection(conn: Conn, db: Ref<Db>, lim: Ref<Limits>, shutdown: Ref<Flag>,
 }
 
 // Best effort: the connection is being closed anyway, so a failed send is not worth reporting.
-fn sendError(writer: Ref<Writer>, text: String) {
+fn sendError(writer: ref Writer, text: String) {
     try { writer.error(text); writer.flush() } catch (e: IoError) { }
 }
 
-fn commandLoop(reader: Ref<Reader>, writer: Ref<Writer>, db: Ref<Db>, lim: Ref<Limits>, shutdown: Ref<Flag>) throws IoError, ProtocolError, FrameTooLarge {
+fn commandLoop(reader: ref Reader, writer: ref Writer, db: shared Db, lim: shared Limits, shutdown: Ref<Flag>) throws IoError, ProtocolError, FrameTooLarge {
     var burst = 0
     while (!shutdown.isSet()) {
         let input = reader.tryNextFrame()
@@ -72,19 +72,19 @@ fn commandLoop(reader: Ref<Reader>, writer: Ref<Writer>, db: Ref<Db>, lim: Ref<L
                 let cmd = Command.parse(reader, lim)
                 switch (cmd) {
                     Get(key) -> {
-                        let v = db.get(key)                                   // the lock is already released here
+                        let v = db.get(String.toString(key))                                   // the lock is already released here
                         if (v == null) writer.nullBulk() else writer.bulk(v.bytes)
                         writer.flush()
                     }
                     Set(key, value, expire) -> {
                         try {
-                            db.set(key, value, expire)
+                            db.set(String.toString(key), value, expire)
                             writer.simple("OK")
                         } catch (e: StoreFull) { writer.error(e.message) }    // refused, the connection stays
                         writer.flush()
                     }
                     Publish(channel, message) -> {
-                        writer.integer(db.publish(channel, message) as u64)
+                        writer.integer(db.publish(String.toString(channel), message) as u64)
                         writer.flush()
                     }
                     Ping(message) -> {
@@ -93,7 +93,7 @@ fn commandLoop(reader: Ref<Reader>, writer: Ref<Writer>, db: Ref<Db>, lim: Ref<L
                     }
                     Subscribe(first) -> { subscribeLoop(reader, writer, db, lim, shutdown, first); return }
                     Unsubscribe(_)  -> { writer.error("ERR `Unsubscribe` is unsupported in this context"); writer.flush() }
-                    Unknown(name)   -> { writer.error("ERR unknown command '" + name.toString() + "'"); writer.flush() }
+                    Unknown(name)   -> { writer.error("ERR unknown command '" + String.toString(name) + "'"); writer.flush() }
                 }
                 reader.finish()
                 burst += 1
@@ -107,9 +107,9 @@ fn commandLoop(reader: Ref<Reader>, writer: Ref<Writer>, db: Ref<Db>, lim: Ref<L
 // Waits on three sources at once: the socket (SUBSCRIBE/UNSUBSCRIBE), the connection's mailbox (messages) and shutdown.
 // Original: StreamMap of per-channel streams + select!. Here one mailbox per connection carries every channel's messages, in publish order.
 struct Subscriptions {
-    names: Array<Bytes> = []
-    mailbox: Ref<Mailbox<Message>>
-    db: Ref<Db>
+    names: Array<String?> = Array<String?>()
+    mailbox: Mailbox<Message>
+    db: shared Db
 
     // Runs when the loop ends by any route (return, exception). It never parks, so it cannot take the database lock (entering one parks):
     // it hands each remaining subscription to the reaper queue, and the purge vthread unsubscribes it. db.release is [nopark], so the compiler
@@ -117,7 +117,7 @@ struct Subscriptions {
     fn cleanup() { for (n in names) db.release(n, mailbox) }
 }
 
-fn subscribeLoop(reader: Ref<Reader>, writer: Ref<Writer>, db: Ref<Db>, lim: Ref<Limits>, shutdown: Ref<Flag>, first: usize) throws IoError, ProtocolError, FrameTooLarge {
+fn subscribeLoop(reader: ref Reader, writer: ref Writer, db: shared Db, lim: shared Limits, shutdown: Ref<Flag>, first: usize) throws IoError, ProtocolError, FrameTooLarge {
     var subs = Subscriptions { mailbox: Mailbox<Message>.make(lim.subQueue), db: db }
     addChannels(reader, writer, subs, lim, first)
     reader.finish()
@@ -132,7 +132,7 @@ fn subscribeLoop(reader: Ref<Reader>, writer: Ref<Writer>, db: Ref<Db>, lim: Ref
         let lost = subs.mailbox.takeLost()
         if (lost > 0) {
             switch (lim.lag) {
-                Disconnect -> { writer.error("ERR subscriber too slow; " + lost.toString() + " messages lost"); writer.flush(); return }
+                Disconnect -> { writer.error("ERR subscriber too slow; " + str(lost) + " messages lost"); writer.flush(); return }
                 Notice     -> { writer.arrayHeader(2); writer.bulk("lagged"); writer.integer(lost); writer.flush() }
             }
         }
@@ -157,52 +157,71 @@ fn subscribeLoop(reader: Ref<Reader>, writer: Ref<Writer>, db: Ref<Db>, lim: Ref
     }
 }
 
-fn addChannels(reader: Ref<Reader>, writer: Ref<Writer>, subs: Ref<Subscriptions>, lim: Ref<Limits>, first: usize) throws IoError {
+fn addChannels(reader: ref Reader, writer: ref Writer, subs: ref Subscriptions, lim: shared Limits, first: usize) throws IoError {
     for (i in first..reader.frame().count) {
-        let name = reader.bytes(reader.frame().items[i])
+        let name = String.toString(reader.bytes(reader.frame().items[i]))
         try {
             let again = subs.names.contains(name)                            // subscribing twice changes nothing (the original replaces the stream)
-            if (!again && subs.names.count >= lim.maxSubs) throw StoreFull("ERR max subscriptions")
+            if (!again && subs.names.length >= lim.maxSubs) throw StoreFull("ERR max subscriptions")
             subs.db.subscribe(name, subs.mailbox)
-            if (!again) subs.names.push(Bytes.copyOf(name))
-            replySubscription(writer, "subscribe", name, subs.names.count)
+            if (!again) subs.names.append(name)
+            replySubscription(writer, "subscribe", name, subs.names.length)
         } catch (e: StoreFull) { writer.error(e.message); writer.flush() }
     }
 }
 
-fn dropChannels(reader: Ref<Reader>, writer: Ref<Writer>, subs: Ref<Subscriptions>, first: usize) throws IoError {
+fn dropChannels(reader: ref Reader, writer: ref Writer, subs: ref Subscriptions, first: usize) throws IoError {
     if (first == reader.frame().count) {                                      // none named: all of them (the original's rule)
         for (n in subs.names.copy()) removeChannel(writer, subs, n)
     } else {
-        for (i in first..reader.frame().count) removeChannel(writer, subs, reader.bytes(reader.frame().items[i]))
+        for (i in first..reader.frame().count) removeChannel(writer, subs, String.toString(reader.bytes(reader.frame().items[i])))
     }
 }
 
-fn removeChannel(writer: Ref<Writer>, subs: Ref<Subscriptions>, name: Array<u8>) throws IoError {
+fn removeChannel(writer: ref Writer, subs: ref Subscriptions, name: String) throws IoError {
     subs.db.unsubscribe(name, subs.mailbox)
     subs.names.removeValue(name)
-    replySubscription(writer, "unsubscribe", name, subs.names.count)
+    replySubscription(writer, "unsubscribe", name, subs.names.length)
 }
 
-fn replySubscription(writer: Ref<Writer>, verb: String, name: Array<u8>, count: usize) throws IoError {
-    writer.arrayHeader(3); writer.bulk(verb); writer.bulk(name); writer.integer(count as u64); writer.flush()
+fn replySubscription(writer: ref Writer, verb: String, name: String, count: usize) throws IoError {
+    writer.arrayHeader(3); writer.bulk(verb.toBytes()); writer.bulk(name.toBytes()); writer.integer(count as u64); writer.flush()
 }
 
 // ---------- main ----------
-// Options (server.c main): port (default 6379) workers cpu0 maxconns maxframe maxbulk maxkeys maxtopics maxsubs subqueue lag=disconnect|notice
-fn main(args: Array<String>) {
-    let lim = Limits.fromArgs(args)
-    let port = args.getInt("port", 6379)
-    let db = Db.make(lim)                                                     // fresh, so local here; published (shared) when the worker closures capture it below
+// Started as: redis --port=6379 --workers=1 --maxConns=250 ... Fields left out keep these defaults (they are the Limits defaults).
+struct Options {
+    port: u16 = 6379
+    workers: usize = 1
+    maxConns: usize = 250
+    maxFrame: usize = 4194304
+    maxBulk: usize = 1048576
+    maxKeys: usize = 1000000
+    maxTopics: usize = 10000
+    maxSubs: usize = 100
+    subQueue: usize = 1024
+    noticeOnLag: bool = false                                                // true: LagPolicy.Notice instead of Disconnect
+}
+
+fn main(opts: Options) {
+    shared Limits lim = new Limits { maxConns: opts.maxConns, maxFrame: opts.maxFrame, maxBulk: opts.maxBulk, maxKeys: opts.maxKeys, maxTopics: opts.maxTopics,
+                                     maxSubs: opts.maxSubs, subQueue: opts.subQueue, lag: opts.noticeOnLag ? LagPolicy.Notice : LagPolicy.Disconnect }
+    let port = opts.port
+    let db = Db.make(lim)                                                     // fresh, so local here; shared by every worker closure below
     let shutdown = Flag.make()
     let live = Limiter.make(lim.maxConns)                                     // one limit for the whole server, not one per worker
     onSignal(SIGINT, fn[nopark]() { shutdown.set() })                         // a signal handler may not park: the compiler checks it
-    spawnWorkers(args.getInt("workers", 1), fn(w: Worker) {
-        let listener = Listener.bindReusePort(port)
-        scope {
-            if (w.index == 0) spawn db.purgeLoop()                            // one purge vthread, on worker 0
-            serve(listener, db, lim, shutdown, live)                          // returns when shutdown is set and this worker's connections are done
-            if (w.index == 0) db.closed.set()                                 // inside the scope: leaving it waits for purgeLoop, which ends on this flag
+    spawnWorkers(opts.workers, fn(w: Worker) {
+        try {
+            let listener = Listener.bindReusePort(port)
+            scope {
+                if (w.index() == 0) spawn db.purgeLoop()                      // one purge vthread, on worker 0
+                serve(listener, db, lim, shutdown, live)                      // returns when shutdown is set and this worker's connections are done
+                if (w.index() == 0) db.closed.set()                           // inside the scope: leaving it waits for purgeLoop, which ends on this flag
+            }
+        } catch (e: IoError) {
+            log(e)
+            exit(1)
         }
     })
 }

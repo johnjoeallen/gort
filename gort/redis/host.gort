@@ -1,0 +1,12 @@
+// redis/host.gort - what the server assumes the host provides (C counterpart: server.c). Nothing here is implemented by gortc.
+package redis
+import runtime
+
+const SIGINT: i32 = 2
+
+extern fn exit(code: i32)
+extern fn log(e: IoError)                                  // writes the failure to the log
+extern fn onSignal(sig: i32, handler: fn[nopark]())        // a signal handler may not park: the compiler checks it
+extern sync struct Worker { fn index(): usize }            // the worker a root function runs on
+extern fn spawnWorkers(n: usize, body: fn(Worker))         // starts n workers, each running `body` as its root
+extern fn spawnTask(body: fn())                            // `spawn call` is spawnTask(fn() { call })

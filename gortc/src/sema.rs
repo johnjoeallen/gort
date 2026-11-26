@@ -58,6 +58,8 @@ pub struct Sema<'a> {
     tmap: HashMap<String, Ty>,
     /// functions over either layout: the name of the `shared` instance, and which parameters are `any`
     any_fns: HashMap<String, (FnId, Vec<usize>)>,
+    /// the same for methods, by (struct, name)
+    any_methods: HashMap<(usize, String), (FnId, Vec<usize>)>,
     /// for each instance: its template and arguments, to unify against
     inst_args: HashMap<usize, (String, Vec<Ty>)>,
     /// the type the expression about to be lowered is expected to have (set by its context)
@@ -99,6 +101,7 @@ pub fn analyze(files: &[ast::File]) -> Result<Program, Vec<Diag>> {
         instances: HashMap::new(),
         tmap: HashMap::new(),
         any_fns: HashMap::new(),
+        any_methods: HashMap::new(),
         inst_args: HashMap::new(),
         expected: None,
         for_count: 0,
@@ -247,7 +250,11 @@ impl<'a> Sema<'a> {
                             continue;
                         }
                         for m in &sd.methods {
-                            self.declare_fn(f, m, Some(sid));
+                            if !m.is_extern && fd_has_any(m) {
+                                self.declare_any_method(f, m, sid);
+                            } else {
+                                self.declare_fn(f, m, Some(sid));
+                            }
                         }
                     }
                     Item::Impl(te, ms) => {
@@ -1062,6 +1069,38 @@ impl<'a> Sema<'a> {
         }
     }
 
+    /// A method with `any` in its signature: the same two instances, as methods of the struct.
+    fn declare_any_method(&mut self, f: &ast::File, fd: &ast::FnDecl, sid: usize) {
+        let params: Vec<usize> = fd.params.iter().enumerate().filter(|(_, p)| te_has_any(&p.ty)).map(|(i, _)| i).collect();
+        if params.is_empty() {
+            self.error(fd.line, fd.col, format!("`{}` has `any` in its result but in no parameter: nothing tells it which layout to use", fd.name));
+            return;
+        }
+        for (sh, name) in [(Share::Plain, fd.name.clone()), (Share::Shared, format!("{}__shared", fd.name))] {
+            let mut d = fd.clone();
+            d.name = name.clone();
+            let saved = std::mem::replace(&mut self.tmap, HashMap::from([("$any".to_string(), Ty::Arr(Box::new(Ty::Unit), sh))]));
+            self.declare_fn(f, &d, Some(sid));
+            self.tmap = saved;
+            if sh == Share::Shared {
+                if let Some(&(_, shared_id)) = self.prog.structs[sid].methods.iter().find(|m| m.0 == name) {
+                    self.any_methods.insert((sid, fd.name.clone()), (shared_id, params.clone()));
+                }
+            }
+        }
+    }
+
+    /// The instance of method `name` of struct `sid` that a call's `any` arguments ask for.
+    fn pick_method(&mut self, cx: &mut FnCtx, sid: usize, name: &str, fid: FnId, args: &[Expr], e: &Expr) -> Option<FnId> {
+        match self.any_methods.get(&(sid, name.to_string())).cloned() {
+            Some((shared_id, any_params)) => match self.pick_layout(cx, args, &any_params, e)? {
+                Share::Shared => Some(shared_id),
+                Share::Plain => Some(fid),
+            },
+            None => Some(fid),
+        }
+    }
+
     /// The layout `any` means in the signature or body being resolved.
     fn any_share(&self) -> Option<Share> {
         match self.tmap.get("$any") {
@@ -1086,6 +1125,8 @@ impl<'a> Sema<'a> {
         let cname = match (owner, fd.is_extern) {
             (Some(o), true) => format!("gort_x_{}_{}", self.prog.structs[o].name, fd.name),
             (None, true) => format!("gort_x_{}", fd.name),
+            // a method named like a generated helper (release, drop, copy) must not take its C name
+            (Some(o), false) if matches!(fd.name.as_str(), "release" | "release_p" | "drop" | "copy") => format!("G_{}_{}_m", self.prog.structs[o].name, fd.name),
             (Some(o), false) => format!("G_{}_{}", self.prog.structs[o].name, fd.name),
             (None, false) => format!("g_{}", fd.name),
         };
@@ -3151,6 +3192,7 @@ impl<'a> Sema<'a> {
                 if cx.lookup(name).is_none() {
                     if let Some(sid) = cx.self_sid {
                         if let Some(&(_, fid)) = self.prog.structs[sid].methods.iter().find(|m| m.0 == *name) {
+                            let Some(fid) = self.pick_method(cx, sid, name, fid, args, e) else { return error_expr(line) };
                             let Some(a) = self.lower_args(cx, fid, args, e) else { return error_expr(line) };
                             let ret = self.prog.fns[fid].ret.clone();
                             if self.prog.fns[fid].is_static {
@@ -3440,6 +3482,7 @@ impl<'a> Sema<'a> {
                         let found = self.prog.structs[sid].methods.iter().find(|m| m.0 == *name).map(|m| m.1);
                         match found {
                             Some(fid) if !self.prog.fns[fid].is_static => {
+                                let Some(fid) = self.pick_method(cx, sid, name, fid, args, e) else { return error_expr(line) };
                                 let Some(a) = self.lower_args(cx, fid, args, e) else { return error_expr(line) };
                                 let ret = self.prog.fns[fid].ret.clone();
                                 typed(EK::Method(fid, Box::new(b), a), ret, line)

@@ -127,3 +127,20 @@ fn owns_inference() {
     let s = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/err/share_alias_inner.gort");
     assert_eq!(check_with(&s, Some("--infer-owns")).status.code(), Some(1));
 }
+
+/// The samples under gort/ that are meant to compile stay compiling: they use the runtime declarations and most of the language.
+#[test]
+fn samples_check() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("gort");
+    let list = |d: &str| -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(root.join(d)).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map(|e| e == "gort").unwrap_or(false)).collect();
+        v.sort();
+        v
+    };
+    for sample in ["http-mini", "http-mid", "redis"] {
+        let mut files = list("runtime");
+        files.extend(list(sample));
+        let r = Command::new(gortc()).arg("check").args(&files).output().unwrap();
+        assert!(r.status.success(), "gort/{} does not type-check:\n{}", sample, String::from_utf8_lossy(&r.stderr));
+    }
+}

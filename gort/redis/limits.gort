@@ -4,6 +4,7 @@
 
 package redis
 
+const U64_MAX: u64 = 18446744073709551615
 const MAX_ARGS: usize = 64                               // arguments in one command (also the size of Args.items). SUBSCRIBE a b c ... is capped by it
 
 // What the server does when a subscriber's mailbox is full because the client reads too slowly.

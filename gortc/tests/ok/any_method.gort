@@ -1,0 +1,16 @@
+package t
+// `any` works on methods too
+struct Sink2 {
+    total: i64
+    fn add(a: any Array<i64>) { for (x in a) { self.total += x } }
+    fn sizeOf(a: any Array<i64>): usize { return a.length }
+}
+fn main() {
+    var s = Sink2 { total: 0 }
+    Array<i64> u = [1, 2, 3]
+    shared Array<i64> h = [10, 20]
+    s.add(u)
+    s.add(h)
+    println(s.total)
+    println(s.sizeOf(u) + s.sizeOf(h))
+}

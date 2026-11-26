@@ -15,7 +15,7 @@ struct Scanner {
     fn reset() { self.pos = 0; self.left = 0; self.started = false }
 
     // Continues the scan over `data` (the buffered bytes from the frame's first byte). Fills `args` as elements complete.
-    fn advance(data: Array<u8>, args: Ref<Args>, lim: Ref<Limits>): Scan throws ProtocolError, FrameTooLarge {
+    fn advance(data: Array<u8>, args: ref Args, lim: shared Limits): Scan throws ProtocolError, FrameTooLarge {
         if (!started) {
             let line = readLine(data, pos)
             if (line == null) {

@@ -1,7 +1,7 @@
 // redis/db.gort - the shared database: key/value entries with optional expiry, and the channel table for pub/sub.
 // Original: db.rs (Arc<Mutex<State>> + a purge task + Notify + broadcast channels).
 // Differences, each deliberate:
-//   * values are shared as Ref<Value>. Sharing is not declared: a Value is published when it is stored into the store (or pushed to a mailbox),
+//   * values are shared as shared Value. Sharing is not declared: a Value is published when it is stored into the store (or pushed to a mailbox),
 //     and Value has only write-once fields, so reading `v.bytes` needs no block anywhere. get() copies the Ref out of sync(), so the reply is
 //     written AFTER the lock is released; a parking send never happens inside sync/mutate (that is a compile error).
 //   * which accesses need a block (design doc 7.3): `Store` fields are mutable (insert, remove), so every access through `store` is inside
@@ -19,48 +19,77 @@ const PURGE_BATCH: usize = 1000                          // keys removed per loc
 //   * a topic with no subscribers is removed; the original keeps it forever.
 //   * a full subscriber queue refuses the message and counts it (runtime/sync.gort Mailbox); the original silently drops the oldest.
 
-struct Value { bytes: Array<u8> }                             // immutable once built: every field is write-once, so no block is ever needed to read it
-struct Message { channel: Ref<Value>, data: Ref<Value> }
-struct Entry { value: Ref<Value>, expiresAt: Instant? }
-struct Topic { name: Ref<Value>, subs: Array<Ref<Mailbox<Message>>> }
+struct Value { bytes: shared Array<u8> }                             // immutable once built: every field is write-once, so no block is ever needed to read it
+struct Message { channel: shared Value, data: shared Value }
+struct Entry { value: shared Value, expiresAt: Instant? }
+struct Topic { name: shared Value, subs: shared Array<Mailbox<Message>?> }
 
 // Everything one lock protects. Every field is mutable (written after construction), so every access to a Store that is not provably local
 // goes through sync (read) or mutate (write).
 struct Store {
-    entries: Ref<Map<Bytes, Entry>>
-    expirations: Ref<OrderedSet<Expiry>>                   // (when, key), earliest first
-    topics: Ref<Map<Bytes, Topic>>
+    owns entries: shared Map<String, Entry>                // `owns`: the Store's lock covers them, so a block on the Store is the only one needed
+    owns expirations: shared ExpirySet                     // (when, key), earliest first
+    owns topics: shared Map<String, Topic>
 }
-struct Expiry { when: Instant, key: Bytes }
-struct Reap { channel: Bytes, mailbox: Ref<Mailbox<Message>> }   // a subscription whose connection has ended
+struct Expiry { when: Instant, key: String }
+
+// The pending expiries, earliest first: a sorted array, so an insert or a removal moves the later ones (fine for a few thousand; a heap or a tree
+// replaces it behind the same three functions). Ties on `when` are ordered by key.
+struct ExpirySet {
+    owns items: Array<Expiry?> = Expiry?[](16)
+    count: usize = 0
+
+    fn first(): Expiry? { return count == 0 ? null : items[0] }
+    fn before(a: Expiry, b: Expiry): bool { return a.when < b.when || (a.when == b.when && a.key.length < b.key.length) }
+    fn insert(x: Expiry) {
+        if (count == items.length) {
+            let old = take items
+            self.items = Expiry?[](old.length * 2)
+            for (i in 0..count) self.items[i] = old[i]
+        }
+        var i = count
+        while (i > 0 && before(x, items[i - 1])) { self.items[i] = items[i - 1]; i -= 1 }
+        self.items[i] = x
+        self.count += 1
+    }
+    fn remove(x: Expiry) {
+        var i = 0
+        while (i < count && !(items[i].when == x.when && items[i].key == x.key)) { i += 1 }
+        if (i == count) return
+        while (i + 1 < count) { self.items[i] = items[i + 1]; i += 1 }
+        self.items[count - 1] = null
+        self.count -= 1
+    }
+}
+struct Reap { channel: String, mailbox: Mailbox<Message> }   // a subscription whose connection has ended
 
 // Every field of Db is set in make() and never written again: write-once, so reading them takes no block.
 struct Db {
-    store: Ref<Store>
+    store: shared Store
     purgeWake: Signal                                    // set() tells the purge vthread that the earliest expiry may have moved
     closed: Flag                                         // the purge vthread ends when it is set
-    reaper: Ref<Mailbox<Reap>>                           // sized maxConns * maxSubs, the most subscriptions that can exist, so a push cannot fail
+    reaper: Mailbox<Reap>                           // sized maxConns * maxSubs, the most subscriptions that can exist, so a push cannot fail
     lim: Limits                                          // a copy owned by the Db and stored inline: plain data, write-once, no separate object
 
-    static fn make(lim: Ref<Limits>): Ref<Db> {                // the result is fresh (a new allocation nothing else refers to), so a caller may treat it as local
-        return new Db { store: new Store {}, purgeWake: Signal.make(), closed: Flag.make(),
+    static fn make(lim: shared Limits): shared Db {                // the result is fresh (a new allocation nothing else refers to), so a caller may treat it as local
+        return new Db { store: new Store { entries: new Map<String, Entry> {}, expirations: new ExpirySet {}, topics: new Map<String, Topic> {} }, purgeWake: Signal.make(), closed: Flag.make(),
                         reaper: Mailbox<Reap>.make(lim.maxConns * lim.maxSubs), lim: lim }
     }
 
     // For cleanup(): never parks, never locks. The purge vthread unsubscribes it shortly after.
-    fn[nopark] release(channel: Array<u8>, mb: Ref<Mailbox<Message>>) { reaper.tryPush(Reap { channel: Bytes.copyOf(channel), mailbox: mb }) }
+    fn[nopark] release(channel: String, mb: Mailbox<Message>) { reaper.tryPush(Reap { channel: channel, mailbox: mb }) }
 
-    fn get(key: Array<u8>): Ref<Value>? {
+    fn get(key: String): shared Value? {
         sync (reads store) {
             let e = store.entries.get(key)
             return e == null ? null : e.value            // copying a Ref is an atomic increment; it outlives the lock
         }
     }
 
-    fn set(key: Array<u8>, value: Array<u8>, expire: Duration?) throws StoreFull {
+    fn set(key: String, value: Array<u8>, expire: Duration?) throws StoreFull {
         if (value.length > lim.maxBulk) throw StoreFull("ERR value too large")
         let data = new Value { bytes: value.copy() }     // allocated and copied BEFORE the lock
-        let name = Bytes.copyOf(key)
+        let name = key
         let when: Instant? = expire == null ? null : Instant.now() + expire
         var wake = false
         sync (writes store) {
@@ -78,35 +107,35 @@ struct Db {
     }
 
     // Number of subscribers the message was offered to (the original returns the receiver count too, lagged or not).
-    fn publish(channel: Array<u8>, message: Array<u8>): usize {
+    fn publish(channel: String, message: Array<u8>): usize {
         let data = new Value { bytes: message.copy() }
         sync (reads store) {
             let t = store.topics.get(channel)
             if (t == null) return 0
             // this loop is over the subscribers of one channel, at most lim.maxSubs per connection: loops: long, so it warns only under --warn-loops=all
             for (mb in t.subs) mb.tryPush(Message { channel: t.name, data: data })   // never parks; false = full, counted by the mailbox
-            return t.subs.count
+            return t.subs.length
         }
     }
 
-    fn subscribe(channel: Array<u8>, mb: Ref<Mailbox<Message>>) throws StoreFull {
+    fn subscribe(channel: String, mb: Mailbox<Message>) throws StoreFull {
         sync (writes store) {
             var t = store.topics.get(channel)
             if (t == null) {
                 if (store.topics.count >= lim.maxTopics) throw StoreFull("ERR max channels")
-                store.topics.insert(Bytes.copyOf(channel), Topic { name: new Value { bytes: channel.copy() }, subs: [] })
+                store.topics.insert(channel, Topic { name: new Value { bytes: channel.toBytes() }, subs: Array<Mailbox<Message>?>() })
                 t = store.topics.get(channel)
             }
-            if (!t.subs.contains(mb)) t.subs.push(mb)
+            if (!t.subs.contains(mb)) t.subs.append(mb)
         }
     }
 
-    fn unsubscribe(channel: Array<u8>, mb: Ref<Mailbox<Message>>) {
+    fn unsubscribe(channel: String, mb: Mailbox<Message>) {
         sync (writes store) {
             let t = store.topics.get(channel)
             if (t == null) return
-            t.subs.remove(mb)
-            if (t.subs.count == 0) store.topics.remove(channel)
+            t.subs.removeValue(mb)
+            if (t.subs.length == 0) store.topics.remove(channel)
         }
     }
 

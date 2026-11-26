@@ -111,6 +111,12 @@ plain `extern struct` is checked like a Gort type, with `reads fn` and `writes f
 declarations are all `extern sync` except `Mapping` and `Crc32`. A free function with `any` in its signature is declared twice (`f` and `f__shared`) and a call
 picks by its `any` arguments (`declare_any_fn`, `pick_layout`).
 
+## Samples (state)
+
+`gort/http-mini` and `gort/http-mid` build and run with `gortc/rt/posix.c`. `gort/redis` type-checks and its generated C compiles, but it does not link:
+42 runtime symbols are missing (Mailbox, Signal, Flag, Limiter, Wakeup, waitAny, the pools, workers, signals; `gortc emit ... | nm -u`). `gort/http` still has the
+gaps listed in its own errors (undefined helpers, `json.stream`). `cargo test` keeps the first three type-checking (`samples_check`).
+
 ## Packages, `extern` and slices (done)
 
 Files of several packages can be given in one run (`gortc emit gort/runtime/*.gort gort/http/*.gort`). All packages share
