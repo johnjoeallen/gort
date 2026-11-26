@@ -368,6 +368,14 @@ static gort_arr *gort_arr_new_d(size_t esize, size_t len, void (*edrop)(void *))
     a->edrop = edrop;
     return a;
 }
+/* a copy of an array of optional handles: every element gets a count of its own */
+static gort_arr *gort_arr_copy_h(gort_arr *a, void *(*retain)(void *)) {
+    gort_arr *t = gort_arr_new(a->esize, a->len);
+    t->edrop = (a->parent ? a->parent : a)->edrop;
+    void **d = (void **)t->data, **s = (void **)a->data;
+    for (size_t i = 0; i < a->len; i++) d[i] = s[i] ? retain(s[i]) : NULL;
+    return t;
+}
 static inline gort_arr *gort_arr_retain(gort_arr *a) { __atomic_fetch_add(&a->strong, 1, __ATOMIC_RELAXED); return a; }
 /* an unshared array (`Array<T>`, `ref`): one thread holds every handle, so no atomic count. A view of an unshared array is unshared. */
 #ifdef GORT_ATOMIC_REFS

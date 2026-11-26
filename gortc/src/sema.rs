@@ -2229,7 +2229,7 @@ impl<'a> Sema<'a> {
                 te.ty = Ty::Arr(e2.clone(), *sh);
                 te
             }
-            (Ty::Arr(e1, _), Ty::Arr(e2, sh), EK::RtCall(n, _)) if e1 == e2 && matches!(*n, "toBytes" | "copyArr") => {
+            (Ty::Arr(e1, _), Ty::Arr(e2, sh), EK::RtCall(n, _)) if e1 == e2 && matches!(*n, "toBytes" | "copyArr" | "copyArrH") => {
                 let mut te = te;
                 te.ty = Ty::Arr(e2.clone(), *sh);
                 te
@@ -3329,9 +3329,15 @@ impl<'a> Sema<'a> {
                     }
                     if let (Ty::Arr(el, _), "append", 1) = (&b.ty, name.as_str(), args.len()) {
                         let el = (**el).clone();
-                        if !matches!(el, Ty::Int(_) | Ty::Bool | Ty::F64) {
-                            self.error(callee.line, callee.col, "append works on arrays of numbers and booleans");
+                        let handle_el = matches!(&el, Ty::Opt(h) if h.is_handle());
+                        if !matches!(el, Ty::Int(_) | Ty::Bool | Ty::F64) && !handle_el {
+                            self.error(callee.line, callee.col, "append works on arrays of numbers, booleans and optional handles (`T?`)");
                             return error_expr(line);
+                        }
+                        if handle_el {
+                            let a0 = self.lower_expecting(cx, &args[0], &el);
+                            let a0 = self.coerce(cx, a0, &el, (args[0].line, args[0].col));
+                            return typed(EK::RtCall("appendOne", vec![b, a0]), Ty::Unit, line);
                         }
                         let a0 = self.lower_expecting(cx, &args[0], &b.ty);
                         // the elements are copied, so the other array may have either layout
@@ -3340,6 +3346,17 @@ impl<'a> Sema<'a> {
                         }
                         let a0 = self.coerce(cx, a0, &el, (args[0].line, args[0].col));
                         return typed(EK::RtCall("appendOne", vec![b, a0]), Ty::Unit, line);
+                    }
+                    // `contains(x)` and `removeValue(x)` on an array of numbers or of optional handles: by value (a handle by identity, a String by content)
+                    if let (Ty::Arr(el, _), "contains" | "removeValue", 1) = (&b.ty, name.as_str(), args.len()) {
+                        let el = (**el).clone();
+                        let handle_el = matches!(&el, Ty::Opt(h) if h.is_handle());
+                        if (matches!(el, Ty::Int(_) | Ty::Bool) && el != Ty::Int(IntTy::U8)) || handle_el {
+                            let a0 = self.lower_expecting(cx, &args[0], &el);
+                            let a0 = self.coerce(cx, a0, &el, (args[0].line, args[0].col));
+                            let (rn, rt) = if name == "contains" { ("arrContains", Ty::Bool) } else { ("arrRemove", Ty::Unit) };
+                            return typed(EK::RtCall(rn, vec![b, a0]), rt, line);
+                        }
                     }
                     // searching: String or Array<u8> receivers, a String or Array<u8> needle
                     let bytes_ty = Ty::Arr(Box::new(Ty::Int(IntTy::U8)), Share::Plain);
@@ -3380,6 +3397,11 @@ impl<'a> Sema<'a> {
                                 Ty::Struct(s) => !self.prog.structs[*s].needs_drop,
                                 _ => false,
                             };
+                            // an array of optional handles: each element gets a count of the new array's own
+                            if matches!(&**el, Ty::Opt(h) if h.is_handle()) {
+                                let t = b.ty.clone();
+                                return typed(EK::RtCall("copyArrH", vec![b]), t, line);
+                            }
                             if !plain {
                                 let n = self.prog.type_name(&b.ty);
                                 self.error(callee.line, callee.col, format!("slice 1: `copy` of {} is not built yet: its elements hold counts", n));

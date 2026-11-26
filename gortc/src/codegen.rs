@@ -1475,11 +1475,60 @@ impl<'a> FnGen<'a> {
                 }
                 if *name == "appendOne" {
                     let b = self.expr(&args[1]);
+                    // an element that is a handle: the array gets a count of its own, moved in
+                    let b = if args[1].ty.is_handle_opt() {
+                        let o = self.own_value(b, &args[1].ty);
+                        self.unregister(&o);
+                        Val::plain(o)
+                    } else {
+                        b
+                    };
                     let t = self.tmp();
                     let cty = self.ct(&args[1].ty);
                     self.line(format!("{} {} = {};", cty, t, b.c));
                     self.line(format!("gort_arr_append({}, &{}, 1);", a.c, t));
                     return Val::plain("");
+                }
+                if *name == "arrContains" || *name == "arrRemove" {
+                    let Ty::Arr(el, _) = &args[0].ty else { unreachable!() };
+                    let x = self.expr(&args[1]);
+                    let cty = self.ct(el);
+                    let xt = self.tmp();
+                    self.line(format!("{} {} = {};", cty, xt, x.c));
+                    let eq = match &**el {
+                        Ty::Opt(h) if matches!(**h, Ty::Str) => format!("(e && {0} && gort_str_eq(e, {0}))", xt),
+                        Ty::Opt(h) if matches!(**h, Ty::Arr(..)) => format!("(e && {0} && e->len == {0}->len && memcmp(e->data, {0}->data, e->len * e->esize) == 0)", xt),
+                        Ty::Opt(_) => format!("(e == {})", xt),
+                        _ => format!("(e == {})", xt),
+                    };
+                    let i = self.tmp();
+                    let found = self.tmp();
+                    self.line(format!("bool {} = false; size_t {} = 0;", found, i));
+                    self.line(format!("for ({0} = 0; {0} < {1}->len; {0}++) {{ {2} e = (({2}*){1}->data)[{0}]; if ({3}) {{ {4} = true; break; }} }}", i, a.c, cty, eq, found));
+                    if *name == "arrContains" {
+                        return Val::plain(found);
+                    }
+                    let drop = drop_code(self.prog, el, &format!("(({}*){}->data)[{}]", cty, a.c, i)).unwrap_or_default();
+                    self.line(format!(
+                        "if ({0}) {{ {3} memmove((char*){1}->data + {2} * {1}->esize, (char*){1}->data + ({2} + 1) * {1}->esize, ({1}->len - {2} - 1) * {1}->esize); {1}->len--; memset((char*){1}->data + {1}->len * {1}->esize, 0, {1}->esize); }}",
+                        found, a.c, i, if drop.is_empty() { String::new() } else { format!("if ((({}*){}->data)[{}]) {{ {} }}", cty, a.c, i, drop) }
+                    ));
+                    return Val::plain("");
+                }
+                if *name == "copyArrH" {
+                    let Ty::Arr(el, sh) = &args[0].ty else { unreachable!() };
+                    let Ty::Opt(h) = &**el else { unreachable!() };
+                    let retain = match &**h {
+                        Ty::Str => "(void*(*)(void*))gort_str_retain".to_string(),
+                        Ty::Arr(_, s) => format!("(void*(*)(void*))gort_arr_retain{}", sfx(s)),
+                        Ty::Ref(_, s) => format!("gort_retain{}", sfx(s)),
+                        _ => unreachable!(),
+                    };
+                    let _ = sh;
+                    let t = self.tmp();
+                    self.line(format!("gort_arr* {} = gort_arr_copy_h({}, {});", t, a.c, retain));
+                    self.register_temp(&t, format!("gort_arr_release{}({});", asfx(&e.ty), t));
+                    return Val { c: t.clone(), own: Some(t) };
                 }
                 if *name == "grow" {
                     self.line(format!("gort_arr_grow({});", a.c));

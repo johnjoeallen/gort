@@ -1,0 +1,35 @@
+package t
+// lists of optional handles: append, contains, removeValue, copy
+struct Node { n: i64 }
+fn main() {
+    var nodes = Array<Ref<Node>?>()
+    let a = new Node { n: 1 }
+    let b = new Node { n: 2 }
+    nodes.append(a)
+    nodes.append(b)
+    nodes.append(new Node { n: 3 })
+    println(nodes.length)
+    println(nodes.contains(b))
+    println(nodes.contains(new Node { n: 2 }))        // by identity, not by content
+    let snap = nodes.copy()
+    nodes.removeValue(a)
+    println(nodes.length)
+    println(snap.length)
+    println(nodes[0].n)
+    println(nodes.contains(a))
+    var names = Array<String?>()
+    names.append("x")
+    names.append("y" + "z")
+    println(names.contains("yz"))                      // a String by content
+    names.removeValue("x")
+    println(names.length)
+    println(names[0] == "yz")
+    let more = names.copy()
+    names.removeValue("yz")
+    println(more.length)
+    var nums = Array<i64>()
+    nums.append(5); nums.append(6); nums.append(7)
+    nums.removeValue(6)
+    println(nums.length)
+    println(nums[1])
+}
