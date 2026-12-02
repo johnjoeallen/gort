@@ -7,14 +7,14 @@ Rules the design has settled on, with the reason each was chosen.
 | Nothing hidden except virtual threads and parking | Programs stay predictable; batching and buffering must be asked for. |
 | Every unbounded input has a declared limit | Memory is bounded before data is held; big bodies are streamed or spooled. |
 | No biased reference counting in v1 | Equal or worse once objects cross threads; confined types get plain counts. |
-| Per-type arenas, no compaction | Segregates lifetimes; addresses stay stable, which the lock order relies on. |
+| Per-type arenas, no compaction | Segregates lifetimes and keeps addresses stable. The lock order no longer depends on that: it uses a lock id. |
 | Chunk epochs in resident chunk headers | `MADV_DONTNEED` zero-fills decommitted generation words. |
 | `MADV_NOHUGEPAGE` on stack pools | With transparent huge pages a 64 KB stack costs 65 KB resident. |
 | Errors are exceptions with `throws` | Throwing is visible in signatures; no `throws` clause means nothing escapes. |
 | Cleanup never parks and never throws | It runs on every exit path, including unwinding. |
 | `sync` acquisition parks, FIFO queue, wake-and-retry, 1 ms bound on overtaking | Fairness without handing the lock to a descheduled vthread; workers keep running other vthreads. |
 | Spin briefly before parking | Pure parking lost up to 75% of throughput under mixed load. |
-| Multi-object heads acquire all-or-nothing | Mis-ordered heads cannot deadlock. |
+| Multi-object heads acquire all-or-nothing, in ascending lock id (a 64-bit id in each shared control block, fixed for the object's life, not its address) | Mis-ordered heads cannot deadlock; ids survive a move, addresses do not. Waiting for a held lock resolves without a timeout (no cycle among heads); release-and-retry exists to avoid holding locks while waiting, not to break deadlock. |
 | Default slow-subscriber policy: `Disconnect` | Never silently loses messages; `Notice` is available. Not yet confirmed by the user. |
 | Gort identifiers are camelCase | User preference. Constants stay UPPER_CASE; generated C may use underscores. |
 | Syntax: `T?`, methods in types, optional `self`, `Pattern -> {}` arms | Avoids Rust-isms. |
@@ -31,4 +31,5 @@ Rules the design has settled on, with the reason each was chosen.
 | Direction (D18): every handle (`Ref`, `WeakRef`, `String`, `Array`) owns a count; a field is a scalar, a handle or an inline struct value (`==` on values compares state); a `new` is scope-owned (a bare body, freed at exit, uncounted) unless the compiler sees it converted to a `Ref` on any path, in which case it is counted from allocation; it never moves; a chunk is one type with its management external; arrays have an external control block and a contiguous run in the element type's chunk, and only growing moves it. Locals release their counts at scope exit; no promotion; no language-level hoisting; `deref()` is unsafe, in an `unsafe` block only. Data passed to C is a `malloc`'d copy of a C-compatible type | Keeps a `Ref` a direct address and flat arrays flat, with one rule for ownership. Open: whether a lock on an owner covers the objects it holds, counted or owned arrays, closed-world dispatch summaries. |
 | Direction: v1 shared containers use the `sync` lock with counted reads, striped by default; borrowed reads with hazard pointers are kept in reserve | A lock is free until acquisitions on one lock near a ceiling of about 3-6M/s; pools keep database-bound services under 10% of it. Hit paths and in-memory services can reach it, and striping fixes the measured cases. Borrowed reads can be adopted later with no source change because escaping borrows are auto-promoted. See [contention budget](architecture/contention.md). |
 | C stays the backend | Under the module architecture too. |
+| Direction (D19): AOP is compile-time weaving of `@before`/`@after`/`@around` advice around function executions, matched by annotation or package/name glob; no proxies, no reflection, no pointcut language in v1 | Zero cost when unused, covers plain functions, and the woven code passes the same effect, `throws`, `sync` and borrow checks. Advice runs outside the target's `sync` body. Open: cross-package advice and the contract hash. |
 | Gort source and C live in separate folders | `gort/` is Gort only; `c/` is runtime and compiler-output stand-ins. |

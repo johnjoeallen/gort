@@ -98,7 +98,7 @@ Whether an object is shared is not written anywhere. The compiler decides where 
 sync (reads a, b; writes c) { ... }
 ```
 
-Each named object is listed under `reads` (shared with other readers; the body may not write through it) or `writes` (exclusive). All of them are locked together in one fixed order (by address), so the order written does not matter. Naming one object under both is an error. The target must be a `Ref<T>` or an `Array<T>`, or an optional one (`Ref<T>?`, `Array<T>?`), which locks what it points to and fails like any use of a null (`null value used`) when it is null (`ok/sync_optional.gort`, `trap/sync_null.gort`). So an element of an array of handles can be locked by copying it out under the array's lock and naming the copy: `sync (reads g.items) { cur = g.items[i] }` then `sync (writes cur) { cur.n = 5 }`; an `extern` type needs no block (it synchronises itself).
+Each named object is listed under `reads` (shared with other readers; the body may not write through it) or `writes` (exclusive). All of them are locked together in one fixed order (by each object's lock id, assigned once and never changed while the object exists), so the order written does not matter. Naming one object under both is an error. The target must be a `Ref<T>` or an `Array<T>`, or an optional one (`Ref<T>?`, `Array<T>?`), which locks what it points to and fails like any use of a null (`null value used`) when it is null (`ok/sync_optional.gort`, `trap/sync_null.gort`). So an element of an array of handles can be locked by copying it out under the array's lock and naming the copy: `sync (reads g.items) { cur = g.items[i] }` then `sync (writes cur) { cur.n = 5 }`; an `extern` type needs no block (it synchronises itself).
 
 * The lock is **re-entrant within a call tree**: a nested block on an object the thread already holds takes nothing and releases nothing. A `writes` entry inside a block that holds the object under `reads` upgrades in place.
 * A block is released on `return`, `break`, `continue` and `throw`.
@@ -200,11 +200,15 @@ A function **may park** if it is an `extern ... parks` function, calls through a
 * `cleanup()` must not park.
 * A `sync` body must not park, though it may call a function that enters a nested block (a nested wait never parks).
 
-## 7. Errors
+## 7. Aspects (planned, not implemented)
+
+An `aspect` holds advice (`@before`, `@after`, `@afterReturning`, `@afterThrowing`, `@around`) that the compiler weaves into function executions picked by a fully qualified annotation (`@around(@http.traced)` matches `@http.traced fn f()`) or a package/name glob. `@around` advice is generic in the result type (`fn timed<R>(jp: JoinPoint<R>): R`), so one advice wraps functions with different return types. There is no runtime cost for a function nothing matches, and `gortc --notes` lists each woven function. Woven code is checked like any other: advice that may park is rejected on a `fn[nopark]` target, advice on `cleanup()` may not park or throw, and advice runs outside the target's `sync` body. See [D19](architecture/open-decisions.md#d19-aspects-compile-time-weaving).
+
+## 8. Errors
 
 Errors are exceptions, declared with `throws`. `throw Name(args)` needs a declared exception (the compiler reports a throw that is not declared as `may be thrown here`). A function with a result must return on every path (`may end without returning a value`). This section is thin: the full exception rules are not yet written up here.
 
-## 8. Keeping this page current
+## 9. Keeping this page current
 
 When a change touches a rule above:
 

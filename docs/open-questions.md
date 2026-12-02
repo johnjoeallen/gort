@@ -2,6 +2,7 @@
 
 ## Design
 
+- Aspects (direction chosen, see [D19](architecture/open-decisions.md#d19-aspects-compile-time-weaving)): advice on functions in other packages and the contract hash, advice on `extern` calls, field join points, whether `proceed()` must run exactly once, advice on generic functions.
 - Per-instance sharing: does the flag test on each reference-count operation cost more than always-atomic for non-local references? See [sharing](sharing.md).
 - Sharing (direction chosen, see [sharing](sharing.md)): inference accuracy and function specialisation for the two layouts, generic containers over both kinds, where the lock word lives, write-once fields across modules, access modes on interfaces.
 - Relocation (direction chosen, see [D15](architecture/open-decisions.md#d15-growable-arrays-relocation-and-stable-references)): a non-moving header and `(handle, offset)` references. Open: the per-access cost, when a dedicated virtual region is worth it, FFI pinning, and the precision of the may-grow summary.
@@ -15,7 +16,7 @@
 
 - Any compiler, and therefore any module file, effect inference or generated continuation code. Everything here is hand-written C beside `.gort` source.
 - Contention: run Gort's spin-then-park `sync` lock in the W2 harness with and without work, and measure tail latency near the lock ceiling. See [contention budget](architecture/contention.md#6-open).
-- The multi-object lock retry, and a sharded store to exercise it.
+- The multi-object lock retry (release everything, park on the blocker's queue, retry with the original ticket), the 64-bit lock id in each shared control block that replaces address ordering (today `gort_rt0.h` and `codegen.rs` sort by address and wait while holding earlier locks), and a sharded store to exercise it.
 - Incremental table resize and key-expiry accuracy in mini-redis.
 - A Rust or Go mini-redis for a baseline.
 - Streaming and multipart bodies, offloaded file I/O and exception unwinding in the C.
