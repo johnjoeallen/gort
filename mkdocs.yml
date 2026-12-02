@@ -48,6 +48,7 @@ nav:
       - Suspension and continuations: architecture/suspension.md
       - Compiled modules and linking: architecture/modules.md
       - Dispatch and external code: architecture/dispatch-and-ffi.md
+      - FFI memory model (plan): architecture/ffi-memory-model.md
       - Evaluation plan: architecture/benchmarks.md
       - Contention budget: architecture/contention.md
       - Open decisions: architecture/open-decisions.md

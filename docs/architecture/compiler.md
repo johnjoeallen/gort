@@ -1,6 +1,6 @@
 # The compiler: where it stands
 
-*Status: slice 0 implemented in `gortc/` (Rust). Everything else on this page is plan.*
+*Status: slices 0, 1 and 3 largely implemented in `gortc/` (Rust): the memory model, enums, exceptions, optionals, generics for structs and enums, packages and `extern`, `sync`, and aspect weaving. Not built: interfaces and embedding, resumable frames (slice 2), modules (slice 4), generic functions. Sections below say which items are done.*
 
 ## Choices made
 
@@ -158,13 +158,20 @@ element when its last view goes (an element-drop function recorded in the array 
 
 ## Next
 
-1. **Slice 1: what the samples need.** Done: enums and `switch`. To do: optional types (`T?`, with narrowing), exceptions with
-   `throws` and `try`, top-level `let`, `extern` and the `runtime` leaves, generics by monomorphisation (D6), interfaces
-   and `with` embedding (D16). Goal: `gort/redis/` and `gort/http/` compile.
+1. **Slice 1: what the samples need.** Done: enums and `switch`, optionals (with a checked unwrap in place of narrowing), exceptions, top-level `let`, `extern` and the `runtime` leaves, generics for structs and enums. To do: interfaces and `with` embedding (D16), generic functions. `gort/http-mini`, `http-mid` and `redis` type-check; `gort/http` still has gaps (see Samples).
 2. **Slice 2: parking.** Effect inference, Level-0 frames, the lazy and eager shapes (D1, D2), against the C runtime in
    `c/runtime/`. Goal: the tasks in `c/` come out of the compiler instead of by hand.
-3. **Slice 3: sharing.** `sync` blocks (`reads` / `writes`), the locking rule (D18 item 11, the largest open item for the programmer),
-   atomic counts on shared objects.
+3. **Slice 3: sharing.** Done in the front end and runtime: `sync` blocks (`reads` / `writes`) with the sharing analysis in `share.rs`, a reader-writer lock in the object header, `ref` and `shared` layouts. To do: the shared and unshared layouts chosen without the lock always being taken, lock order across separate nested blocks.
 4. **Slice 4: modules.** `.smod` with Tier A contracts, incremental builds (D1, D3, D11).
 
 B18 (control block placement) can run at any point: only `gort_rt0.h` depends on its answer.
+
+## Aspect weaving (D19, first slice done)
+
+`gortc/src/weave.rs` rewrites the **syntax tree before name resolution and typing**, so the effect pass, the `throws` check, `share.rs` and the borrow rules all see the woven code as if it were hand-written, and `--effects` reports the combined effect. A function that carries an advice annotation, or whose `pkg.name` matches a glob, has its body moved to `name__orig`, and `name` becomes a wrapper with the same signature whose body is the advice instantiated for that target: `jp.proceed()` is a direct call of the next layer, `jp.name` a string literal, `jp.argN` the Nth parameter, and the advice's type parameter `R` is the target's result type. `@around` advice is one layer each (lowest `@order` outermost); `@before`, `@afterReturning`, `@afterThrowing` and `@after` form the innermost layer. `--notes` lists each woven join point with its advice and order. Tests: `gortc/tests/aspect/{ok,err}`.
+
+Not yet: `@order` between kinds, `@inside`, advice on out-of-line methods or `extern` functions, field join points, advice on generic functions, and an `@after` that sees the throw of an `@afterReturning` of the same function.
+
+## Planned: FFI memory model
+
+Contracts on `extern` parameters, a foreign-memory domain with allocators and ownership transfer by copy, and retained references through an unsafe layer: [plan](ffi-memory-model.md). Not started.

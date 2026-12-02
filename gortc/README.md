@@ -1,32 +1,42 @@
-# gortc, slice 0
+# gortc
 
-The first piece of the Gort compiler: a Rust front end (lexer, parser, name resolution and type checking, lowering to a
-typed tree) and a C emitter. It compiles a small subset of Gort to one C file and runs it through `cc`.
-
-Slice 0 exists to test the **memory model** (D18) on real generated code before anything harder is built on it. It has no
-parking, no frames and no scheduler; those are slice 1 and later. The roadmap is in
-[`docs/architecture/compiler.md`](../docs/architecture/compiler.md).
+The Gort compiler: a Rust front end (lexer, parser, name resolution and type checking, lowering to a typed tree), a sharing
+and effect analysis, and a C emitter. It compiles Gort to one C file and runs it through `cc`. It is partial: the memory
+model, exceptions, generics, `sync`, `extern` and aspects work; resumable frames and a compiled scheduler do not exist yet.
+The roadmap and the state of each feature are in [`docs/architecture/compiler.md`](../docs/architecture/compiler.md).
 
 ```
 cargo build --release
 gortc run   [--notes] [--sanitize] FILE.gort...     # build and run
 gortc build -o OUT [--sanitize] [--keep-c] FILE...  # compile to an executable
-gortc emit  FILE.gort...                            # print the C
-gortc check --owns FILE...                          # list the fields that could be declared `owns`
+gortc emit  FILE.gort...                            # print the generated C
+gortc check FILE.gort...                            # type-check and sharing-check only; no `main` needed
 cargo test                                          # every program under tests/, under ASan and UBSan
 ```
 
+Other flags: `--effects` (functions that may park), `--instances` (generic instances), `--owns` and `--infer-owns` (fields that
+could be declared `owns`), `--atomic-refs` (give every `ref` object the shared layout, to measure both ways), `--link FILE.c`
+(compile and link the C side of `extern` declarations, for example `rt/posix.c`).
+
 `--notes` prints, for each `let a = new T {..}`, whether `a` is **scope-owned** (a bare body in the C frame) or
-**counted** (a `Ref<T>` from allocation) and which line made it counted (D18 item 5).
+**counted** (a `Ref<T>` from allocation) and which line made it counted (D18 item 5), and lists each aspect-woven join point.
 
 ## What it compiles
 
-Packages (one per run; the files must agree on the `package` line), `const` scalars, `fn`, `struct` and `enum` (scalar payloads) with fields,
-defaults, inline functions, `static fn`, `cleanup()`, and out-of-line `fn T::name` for a function declared in the struct.
-Types `bool`, the integer types, `f64`, `String`, structs (values), `Ref<T>`, `Array<scalar>`. Statements `let`/`var` (also
-`Type name = e`), assignment and `+=`, `++`, `if`/`else`, `while`, `loop`, `break`, `continue`, `return`, `throw`, `try`/`catch`, optionals (`T?`, `null`, `== null`), `c ? a : b`, top-level `let`, `switch` (enum variants with bindings, `default`, integer and character literals). Expressions
-`a[lo..hi]` slices (views), `Enum.Variant(..)`, `new T {..}`, `T {..}`, `new u8[n]`, `as`, string `+` and `==`, indexing with bounds checks, `.length`. Builtins
-`print`, `println`, `assert`, `str`.
+Packages (several files and folders, `import`), `const`, top-level `let`, `fn`, `struct` and `enum` (any payload) with fields,
+defaults, inline functions, `static fn`, `cleanup()`, out-of-line `fn T::name`, generic structs and enums (monomorphised).
+Types: `bool`, the integer types, `f64`, `String`, `Duration`/`Instant`, structs (values),
+`Ref<T>`, `ref`/`shared` kinds, `Array<T>` (growable, views by slicing), optionals, function types, `Map<K,V>` (written in
+`src/prelude.gort`). Statements: `let`/`var`, assignment, `if`, `while`, `for (x in ..)`, `loop`, labeled `break`/`continue`,
+`return`, `throw`, `try`/`catch` with `throws`, `switch`, `sync (reads ..; writes ..) { }`. Expressions: slices, ternary, `as`,
+`new`, anonymous functions (captures only to `extern` functions), unit literals (`2.s`, `16.kb`), `json.parse<T>`. `main` may
+take a config struct read from `--name=value`. `extern fn`, `extern struct`, `extern sync struct`, `extern impl` and
+`extern let` are checked and emitted as C prototypes; `parks` marks a function that may wait. Aspects (`aspect`, `@around`,
+`@before`, `@after`, ...) are woven before typing (`src/weave.rs`, D19).
+
+Not yet: interfaces and `with` embedding, generic functions, `WeakRef`, `spawn` and resumable frames (so virtual-thread parking is not compiled end
+to end), flow narrowing of optionals (a checked unwrap stands in), separate compilation (`.smod`), and the FFI memory model
+([plan](../docs/architecture/ffi-memory-model.md)). Unsupported features are rejected with a message that says so.
 
 ## What it enforces
 
@@ -37,6 +47,7 @@ Types `bool`, the integer types, `f64`, `String`, structs (values), `Ref<T>`, `A
 - **Deterministic drops.** Locals drop in reverse order on every exit path (`return`, `break`, `continue`, scope end).
   Temporaries die at the end of their statement, or of the operand of `&&`/`||` they belong to. Arguments are copies the
   callee owns.
+- **Sharing.** A mutable field of an object other than a provably local one is touched only inside a `sync` block (`src/share.rs`); a `ref` object needs none. The may-park effect is inferred (`--effects`) and `fn[nopark]` and `cleanup()` are checked against it.
 - **No copy of a value with `cleanup()`** (it would run twice), directly or inline.
 - `let` bindings and parameters are immutable, including fields of a struct value.
 - Bounds, division by zero and assertions trap with exit code 101. A run that ends with a counted object live fails with
@@ -47,18 +58,15 @@ Types `bool`, the integer types, `f64`, `String`, structs (values), `Ref<T>`, `A
 | File | Role |
 |---|---|
 | `src/lexer.rs`, `src/parser.rs`, `src/ast.rs` | source to syntax tree. Statements end at `;`, `}` or a line break |
-| `src/sema.rs`, `src/hir.rs` | resolution, types, conversions as explicit nodes, the counted/scope-owned decision |
+| `src/weave.rs` | aspect weaving on the syntax tree, before typing |
+| `src/sema.rs`, `src/hir.rs` | resolution, types, conversions as explicit nodes, the counted/scope-owned decision, effects |
+| `src/share.rs` | sharing analysis: which accesses need a `sync` block, `owns` inference |
+| `src/prelude.gort` | library types written in Gort (`Map`, `Range`, ...) |
 | `src/codegen.rs` | ownership-aware C emission |
 | `src/gort_rt0.h` | the runtime the C uses; embedded in every output |
-| `tests/ok`, `tests/err`, `tests/trap` | programs with expected output, expected rejections, expected traps |
+| `rt/posix.c` | POSIX runtime for `--link`: scheduler workers, epoll, locks |
+| `tests/{ok,err,trap,warn,infer}`, `tests/aspect/{ok,err}` | programs with expected output, rejections, traps, warnings, inference results |
 
 `gort_rt0.h` reaches a counted object's control block only through `GORT_CTL`, `gort_new`, `gort_retain`,
-`gort_release_last` and `gort_free`. Slice 0 keeps a 16-byte header before the body; the layout D18 prefers (a control
+`gort_release_last` and `gort_free`. The compiler keeps a 16-byte header before the body; the layout D18 prefers (a control
 section in the chunk, benchmark B18) can replace it in that one file.
-
-## Not in slice 0
-
-Flow narrowing of optionals (a checked unwrap stands in), enum payloads that are not scalars, rethrow of a caught value, generics, interfaces and embedding (D16), closures, `WeakRef`, `sync` and
-`mutate`, `spawn`, `extern`, imports other than a name, growable arrays, slices, packages split across
-folders. Each is rejected with a message that says so. Running the existing samples in `gort/` shows the first
-unsupported feature each one meets: optionals, enums, exceptions, top-level `let`, `extern`.
