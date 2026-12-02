@@ -44,7 +44,7 @@ either language across every application domain.
 | Cyclic object graphs | Strong cycles need weak-edge discipline | Reference-counted cycles also need weak-edge discipline | Unreachable ordinary object cycles are collectable |
 | Resource cleanup | Deterministic cleanup on scope exit and last-owner destruction | Deterministic destruction through ownership | Explicit resource management, commonly `defer` |
 | Concurrent service code | Sequential-looking virtual-thread code | OS threads or executor-based async code, among other approaches | Sequential-looking goroutine code |
-| Shared mutable state | Compiler-enforced `sync` and `mutate`, with detailed alias rules unfinished | Ownership and concurrency traits enforce substantial static restrictions | Locks, channels, atomics, and programmer discipline; races remain possible |
+| Shared mutable state | Compiler-enforced `sync` blocks (`reads` and `writes`), with detailed alias rules unfinished | Ownership and concurrency traits enforce substantial static restrictions | Locks, channels, atomics, and programmer discipline; races remain possible |
 | CPU scheduling | Cooperative prototype with explicit `yield()` | OS preemption for threads; typically cooperative task scheduling in async runtimes | Runtime preemption of goroutines at safe points |
 | Main usability cost | Inferred borrowing/effects, synchronization restrictions, ownership discipline | Ownership, borrowing, lifetime relationships, and async constraints | Race avoidance, resource handling, and runtime performance trade-offs |
 | Present maturity | Specification, illustrative source, and hand-written C prototypes | Mature compiler, tools, and ecosystem | Mature compiler, tools, runtime, and ecosystem |
@@ -71,7 +71,7 @@ the quality of effect inference and diagnostics.
 
 ### Clear distinctions between lifetime, access, and allocation
 
-`Ref<T>` keeps an object alive; `sync` and `mutate` regulate concurrent access.
+`Ref<T>` keeps an object alive; `sync` blocks regulate concurrent access.
 Those are separate responsibilities, and the specification treats them that way.
 
 Likewise, virtual-address reservation is correctly described as an allocation
@@ -263,8 +263,8 @@ The intended compatibility rules are clear:
 
 | Held permission on an object | Another reader | Another writer |
 |---|---|---|
-| `sync` | Compatible, subject to admission order | Waits |
-| `mutate` | Waits | Waits |
+| `sync (reads x)` | Compatible, subject to admission order | Waits |
+| `sync (writes x)` | Waits | Waits |
 
 Waiting virtual threads park; their workers can run other tasks. A lock on one
 object does not inherently prevent unrelated tasks or other OS workers running.
