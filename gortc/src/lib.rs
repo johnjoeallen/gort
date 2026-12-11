@@ -8,6 +8,7 @@ pub mod lexer;
 pub mod parser;
 pub mod sema;
 pub mod share;
+pub mod weave;
 
 use diag::Diag;
 
@@ -61,6 +62,7 @@ pub fn compile_with(files: &[(String, String)], require_main: bool) -> Result<Ou
             Err(d) => return Err(vec![d]),
         }
     }
+    let weave_notes = weave::weave(&mut parsed)?;
     let prog = sema::analyze(&parsed)?;
     if require_main && prog.main.is_none() {
         return Err(vec![Diag { file: files.first().map(|f| f.0.clone()).unwrap_or_default(), line: 1, col: 1, msg: "no `main` function".into() }]);
@@ -72,7 +74,9 @@ pub fn compile_with(files: &[(String, String)], require_main: bool) -> Result<Ou
         .map(|i| format!("{}{}  =>  G_{}", i.shown, if i.is_extern { " [extern]" } else { "" }, prog.structs[i.sid].name))
         .collect();
     let effects = prog.fns.iter().filter(|f| f.may_park && !f.is_extern && f.body.is_some() && !f.name.starts_with('_')).map(|f| format!("may park: {}", f.name)).collect();
-    Ok(Output { c, notes: prog.notes, instances, effects, warnings: prog.warnings })
+    let mut notes = prog.notes;
+    notes.extend(weave_notes);
+    Ok(Output { c, notes, instances, effects, warnings: prog.warnings })
 }
 
 /// Built-in types written in Gort (src/prelude.gort): `Range`, `Map`, `JsonLimits`, `JsonError`.

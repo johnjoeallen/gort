@@ -1,0 +1,4 @@
+// error: pointcut `@x` is not fully qualified
+package t
+aspect A { @before(@x) fn wrap(jp: JoinPoint<i64>) { } }
+fn main() { }

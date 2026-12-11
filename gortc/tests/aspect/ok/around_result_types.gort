@@ -1,0 +1,22 @@
+package t
+// One advice, several targets: R is bound per target (i64, String, no result, Ref<Customer>).
+struct Customer { id: i64 }
+aspect Log {
+    @around(@t.log)
+    fn wrap<R>(jp: JoinPoint<R>): R {
+        println("> " + jp.name)
+        let r = jp.proceed()
+        println("< " + jp.name)
+        return r
+    }
+}
+@t.log fn count(): i64 { return 3 }
+@t.log fn label(): String { return "x" }
+@t.log fn nothing() { }
+@t.log fn make(): Ref<Customer> { return new Customer { id: 9 } }
+fn main() {
+    println(count())
+    println(label())
+    nothing()
+    println(make().id)
+}

@@ -1,0 +1,37 @@
+package t
+// D20: a region struct is allocated in the region of the enclosing `region { }` block, its ref fields are not counted, and the whole region
+// goes when the block is left and every hold on it is released.
+region struct Node { l: ref Node?, r: ref Node?, v: i64 }
+fn make(depth: usize): ref Node {
+    if (depth == 0) { return new Node { v: 1 } }
+    ref Node l = make(depth - 1)
+    ref Node r = make(depth - 1)
+    return new Node { l: l, r: r, v: 1 }
+}
+fn count(n: ref Node): i64 {
+    var t: i64 = n.v
+    ref Node? a = n.l
+    if (a != null) { t += count(a) }
+    ref Node? b = n.r
+    if (b != null) { t += count(b) }
+    return t
+}
+fn treeCount(depth: usize): i64 {
+    region {
+        ref Node root = make(depth)
+        return count(root)
+    }
+}
+fn main() {
+    println(treeCount(5))
+    var sum: i64 = 0
+    for (i in 0..100) { sum += treeCount(8) }
+    println(sum)
+    // a region outlives its block while a hold on it does
+    ref Node? kept = null
+    region {
+        kept = make(3)
+        println(count(make(2)))
+    }
+    println(count(kept ?? make(0)))
+}

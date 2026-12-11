@@ -1,0 +1,7 @@
+package t
+// A package/name glob picks join points without an annotation.
+aspect All { @around(t.get*) fn wrap<R>(jp: JoinPoint<R>): R { println("get " + jp.name); return jp.proceed() } }
+fn getA(): i64 { return 1 }
+fn getB(): i64 { return 2 }
+fn setA(): i64 { return 3 }
+fn main() { println(getA() + getB() + setA()) }

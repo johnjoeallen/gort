@@ -3,7 +3,7 @@
 use crate::ast::{self, BinOp, Expr, ExprKind, Item, StmtKind, TypeExpr, UnOp};
 use crate::diag::Diag;
 use crate::hir::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug)]
 enum ConstVal {
@@ -56,6 +56,8 @@ pub struct Sema<'a> {
     instances: HashMap<String, usize>,
     /// the type parameters in scope while an instance is being declared or lowered
     tmap: HashMap<String, Ty>,
+    /// resolving the argument of `Ref<..>`, where a region struct's bare name is the object, not a value (D20)
+    in_ref_arg: bool,
     /// functions over either layout: the name of the `shared` instance, and which parameters are `any`
     any_fns: HashMap<String, (FnId, Vec<usize>)>,
     /// the same for methods, by (struct, name)
@@ -100,6 +102,7 @@ pub fn analyze(files: &[ast::File]) -> Result<Program, Vec<Diag>> {
         generics: HashMap::new(),
         instances: HashMap::new(),
         tmap: HashMap::new(),
+        in_ref_arg: false,
         any_fns: HashMap::new(),
         any_methods: HashMap::new(),
         inst_args: HashMap::new(),
@@ -165,6 +168,7 @@ impl<'a> Sema<'a> {
             is_exception: true,
             is_extern: false,
             self_sync: false,
+            region: false,
             cleanup: None,
             needs_drop: false,
             no_copy: false,
@@ -198,6 +202,7 @@ impl<'a> Sema<'a> {
                         is_exception: sd.is_exception,
                         is_extern: sd.is_extern,
                         self_sync: sd.self_sync,
+                        region: sd.is_region,
                         cleanup: None,
                         needs_drop: false,
                         no_copy: false,
@@ -399,6 +404,7 @@ impl<'a> Sema<'a> {
             self.tmap = HashMap::new();
         }
         self.compute_borrows();
+        self.elide_region_holds();
         self.compute_effects();
         for fi in crate::share::check(&self.prog) {
             let d = Diag { file: fi.file, line: fi.line, col: 1, msg: fi.msg };
@@ -583,6 +589,7 @@ impl<'a> Sema<'a> {
             is_exception: sd.is_exception,
             is_extern: sd.is_extern,
             self_sync: sd.self_sync,
+            region: sd.is_region,
             cleanup: None,
             needs_drop: false,
             no_copy: false,
@@ -926,6 +933,85 @@ impl<'a> Sema<'a> {
         }
     }
 
+    /// D20: a local that is a ref to a region struct read out of a field of an object the function already holds (a borrowed parameter, or another such
+    /// local) needs no hold of its own, as long as it is never reassigned and never escapes: the region lives as long as the borrowed parameter's
+    /// caller holds it, and nothing in a region is freed while the region lives. This is what makes `check(n.l)`-style reads free.
+    fn elide_region_holds(&mut self) {
+        fn root(e: &TExpr) -> Option<(VarId, bool)> {
+            // (variable, whether a field was read on the way)
+            match &e.kind {
+                EK::Field(b, _) => root(b).map(|(v, _)| (v, true)),
+                EK::Deref(b) | EK::Unwrap(b) => root(b),
+                EK::Var(v) | EK::ObjRef(v) => Some((*v, false)),
+                _ => None,
+            }
+        }
+        let is_region_ref = |prog: &Program, t: &Ty| match t {
+            Ty::Ref(s, _) => prog.structs[*s].region,
+            Ty::Opt(i) => matches!(&**i, Ty::Ref(s, _) if prog.structs[*s].region),
+            _ => false,
+        };
+        let borrowed: Vec<Vec<bool>> = self.prog.fns.iter().map(|f| f.borrowed.clone()).collect();
+        for fid in 0..self.prog.fns.len() {
+            let Some(body) = self.prog.fns[fid].body.clone() else { continue };
+            let mut free: HashSet<VarId> = HashSet::new();
+            for (k, &pid) in self.prog.fns[fid].params.iter().enumerate() {
+                if borrowed[fid].get(k).copied().unwrap_or(false) && is_region_ref(&self.prog, &self.prog.fns[fid].param_tys[k]) {
+                    free.insert(pid);
+                }
+            }
+            if free.is_empty() {
+                continue;
+            }
+            let mut lets: Vec<(VarId, VarId)> = Vec::new();
+            walk_stmts(&body, &mut |st| {
+                if let TS::Let(id, init) = &st.kind {
+                    if let Some((r, true)) = root(init) {
+                        lets.push((*id, r));
+                    }
+                }
+            });
+            loop {
+                let mut changed = false;
+                for &(id, r) in &lets {
+                    if free.contains(&id) || !free.contains(&r) {
+                        continue;
+                    }
+                    let v = &self.prog.fns[fid].vars[id];
+                    if !is_region_ref(&self.prog, &v.ty) {
+                        continue;
+                    }
+                    // never reassigned (`mutable` is set for every typed declaration, so look at the assignments)
+                    let mut assigned = false;
+                    walk_stmts(&body, &mut |st| {
+                        if let TS::Assign(l, _) | TS::AssignOp(_, l, _) = &st.kind {
+                            if matches!(l.kind, EK::Var(v) | EK::ObjRef(v) if v == id) {
+                                assigned = true;
+                            }
+                        }
+                    });
+                    if assigned {
+                        continue;
+                    }
+                    let mut esc = false;
+                    visit_block(&body, &mut |e| {
+                        if escapes(e, id, false, &borrowed) {
+                            esc = true;
+                        }
+                    });
+                    if !esc {
+                        free.insert(id);
+                        self.prog.fns[fid].vars[id].no_hold = true;
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+        }
+    }
+
     fn compute_borrows(&mut self) {
         let n = self.prog.fns.len();
         let mut taken = vec![false; n];
@@ -1198,6 +1284,47 @@ impl<'a> Sema<'a> {
         self.bodies.push((fid, f.name.clone(), fd.clone(), self.tmap.clone()));
     }
 
+    /// D20 rule 1: a `region struct` is closed: no `cleanup()`, and its fields are scalars, value structs of scalars, and refs to itself
+    /// (so freeing the region needs no destructor and no walk). It is also not `extern`, an enum or an exception.
+    fn check_region_structs(&mut self) {
+        for s in 0..self.prog.structs.len() {
+            if !self.prog.structs[s].region {
+                continue;
+            }
+            self.cur_file = self.prog.structs[s].file.clone();
+            let (name, line) = (self.prog.structs[s].name.clone(), self.prog.structs[s].line);
+            let st = &self.prog.structs[s];
+            let mut errs: Vec<String> = Vec::new();
+            if st.is_extern || st.is_exception || !st.variants.is_empty() {
+                errs.push(format!("region struct `{}` cannot be extern, an enum or an exception", name));
+            }
+            if st.cleanup.is_some() {
+                errs.push(format!("region struct `{}` cannot have cleanup(): freeing a region runs no destructors", name));
+            }
+            for f in &st.fields {
+                if !self.region_field_ok(s, &f.ty) {
+                    errs.push(format!("region struct `{}`: field `{}` has type `{}`; a region struct holds only scalars, value structs of scalars and refs to itself", name, f.name, self.prog.type_name(&f.ty)));
+                }
+            }
+            for e in errs {
+                self.error(line, 1, e);
+            }
+        }
+    }
+
+    fn region_field_ok(&self, owner: usize, t: &Ty) -> bool {
+        match t {
+            Ty::Bool | Ty::Int(_) | Ty::F64 | Ty::Dur | Ty::Inst => true,
+            Ty::Opt(i) => self.region_field_ok(owner, i),
+            Ty::Ref(sid, _) => *sid == owner,
+            Ty::Struct(u) => {
+                let us = &self.prog.structs[*u];
+                !us.is_extern && !us.needs_drop && us.cleanup.is_none() && us.fields.iter().all(|f| self.region_field_ok(*u, &f.ty))
+            }
+            _ => false,
+        }
+    }
+
     fn struct_flags(&mut self, report: bool) {
         // inline-by-value cycles
         let n = self.prog.structs.len();
@@ -1227,16 +1354,24 @@ impl<'a> Sema<'a> {
                 return;
             }
         }
+        if report {
+            self.check_region_structs();
+        }
         loop {
             let mut changed = false;
             for s in 0..n {
                 let mut nd = self.prog.structs[s].cleanup.is_some();
                 let mut nc = nd;
+                let region = self.prog.structs[s].region;
                 for f in &self.prog.structs[s].fields {
                     nd |= self.prog.needs_drop(&f.ty);
                     if let Some(u) = f.ty.inline_struct() {
                         nc |= self.prog.structs[u].no_copy;
                     }
+                }
+                if region {
+                    // D20: the objects of a region are freed whole, never dropped one by one, so its ref fields need no release
+                    nd = false;
                 }
                 if nd != self.prog.structs[s].needs_drop || nc != self.prog.structs[s].no_copy {
                     self.prog.structs[s].needs_drop = nd;
@@ -1329,6 +1464,14 @@ impl<'a> Sema<'a> {
 
     fn resolve_ty(&mut self, t: &TypeExpr) -> Ty {
         let base = self.resolve_ty_base(t);
+        // D20 rule 5: a region struct lives in a region and is reached through `ref`; a copy by value would carry its uncounted internal refs out of it
+        if let Ty::Struct(sid) = &base {
+            if t.qual.is_none() && !self.in_ref_arg && self.prog.structs[*sid].region {
+                let n = self.prog.structs[*sid].name.clone();
+                self.error(t.line, t.col, format!("region struct `{}` is used through `ref {}`, not by value", n, n));
+                return Ty::Error;
+            }
+        }
         if t.optional && base != Ty::Error {
             return match base {
                 Ty::Int(_) | Ty::Bool | Ty::F64 | Ty::Dur | Ty::Inst | Ty::Ref(_, _) | Ty::Str | Ty::Arr(_, _) | Ty::Struct(_) => Ty::Opt(Box::new(base)),
@@ -1394,9 +1537,19 @@ impl<'a> Sema<'a> {
         if t.args.len() != 1 {
             return bad(self, format!("`{}` takes one type argument", t.name));
         }
+        let saved = std::mem::replace(&mut self.in_ref_arg, t.name == "Ref");
         let inner = self.resolve_ty(&t.args[0]);
+        self.in_ref_arg = saved;
         if inner == Ty::Error {
             return Ty::Error;
+        }
+        if t.name == "Ref" {
+            if let Ty::Struct(s) | Ty::Ref(s, _) = &inner {
+                if self.prog.structs[*s].region {
+                    let n = self.prog.structs[*s].name.clone();
+                    return bad(self, format!("region struct `{}` has no shared form: write `ref {}` (a region is used by one thread)", n, n));
+                }
+            }
         }
         match t.name.as_str() {
             "Ref" => match inner {
@@ -1447,6 +1600,14 @@ impl<'a> Sema<'a> {
                 self.error(t.line, t.col, format!("`{}` is already {}; it cannot be made {}", t.name, self.prog.type_name(&inner), if q == ast::Qual::Ref { "`ref`" } else { "`shared`" }));
                 return Ty::Error;
             }
+        }
+        let region_shared = match &inner {
+            Ty::Struct(s) | Ty::Ref(s, _) if q != ast::Qual::Ref && self.prog.structs[*s].region => Some(self.prog.structs[*s].name.clone()),
+            _ => None,
+        };
+        if let Some(n) = region_shared {
+            self.error(t.line, t.col, format!("region struct `{}` has no shared form: write `ref {}` (a region is used by one thread)", n, n));
+            return Ty::Error;
         }
         let msg = if t.fixed.is_some() {
             Some("`T[N]` is a run of values and takes no `ref` or `shared`; write `Array<shared T>` or `shared Array<..>`".to_string())
@@ -1523,6 +1684,7 @@ impl<'a> Sema<'a> {
                 is_obj: false,
                 line: decl.line,
                 alias: None,
+                no_hold: false,
             });
             cx.scopes[0].insert(p.name.clone(), id);
             params.push(id);
@@ -1611,7 +1773,7 @@ impl<'a> Sema<'a> {
             return None;
         }
         let id = cx.vars.len();
-        cx.vars.push(VarInfo { name: name.to_string(), ty, mutable, converted: false, converted_line: 0, conv_share: Share::Shared, is_obj, line: at.0, alias: None });
+        cx.vars.push(VarInfo { name: name.to_string(), ty, mutable, converted: false, converted_line: 0, conv_share: Share::Shared, is_obj, line: at.0, alias: None, no_hold: false });
         cx.scopes.last_mut().unwrap().insert(name.to_string(), id);
         Some(id)
     }
@@ -1632,7 +1794,7 @@ impl<'a> Sema<'a> {
                     None => {
                         // `let a = new T {..}`: counted or scope-owned, decided from the uses of `a`
                         if let ExprKind::New(tn, fields) = &init.kind {
-                            if let Some(sid) = self.struct_for(cx, tn, fields) {
+                            if let Some(sid) = self.struct_for(cx, tn, fields).filter(|s| !self.prog.structs[*s].region) {
                                 let fs = self.lower_fields(cx, sid, fields, init.line, init.col);
                                 let id = self.new_var(cx, name, Ty::Obj(sid), *mutable, true, (s.line, s.col))?;
                                 return mk(TS::LetObj(id, sid, fs));
@@ -1821,6 +1983,10 @@ impl<'a> Sema<'a> {
                 let b = self.lower_block(cx, b);
                 mk(TS::Scope(b))
             }
+            StmtKind::Region(b) => {
+                let b = self.lower_block(cx, b);
+                mk(TS::Region(b))
+            }
             StmtKind::Sync { targets, body } => {
                 let mut vs: Vec<(bool, TExpr)> = Vec::new();
                 let mut ok = true;
@@ -1864,6 +2030,20 @@ impl<'a> Sema<'a> {
             }
             StmtKind::Switch { subject, arms } => self.lower_switch(cx, s, subject, arms),
             StmtKind::Throw(e) => {
+                // `throw e` with `e` a catch variable: rethrow the caught exception
+                if let ExprKind::Ident(name) = &e.kind {
+                    if let Some(id) = cx.lookup(name) {
+                        let exc = match &cx.vars[id].ty {
+                            Ty::Exc => Some(ANY_EXC),
+                            Ty::Ref(s, _) if self.prog.structs[*s].is_exception => Some(*s),
+                            _ => None,
+                        };
+                        if let Some(exc) = exc {
+                            self.check_throw(cx, exc, (s.line, s.col));
+                            return mk(TS::Rethrow(id));
+                        }
+                    }
+                }
                 let ExprKind::Call(callee, args) = &e.kind else {
                     self.error(e.line, e.col, "`throw` needs a new exception: `throw Name(args)`");
                     return None;
@@ -2522,6 +2702,11 @@ impl<'a> Sema<'a> {
                     self.error(e.line, e.col, format!("unknown struct `{}`", name.name));
                     return error_expr(line);
                 };
+                if self.prog.structs[sid].region {
+                    let n = self.prog.structs[sid].name.clone();
+                    self.error(e.line, e.col, format!("region struct `{}` is made with `new {} {{ .. }}` inside a `region {{ }}` block, not as a value", n, n));
+                    return error_expr(line);
+                }
                 let fs = self.lower_fields(cx, sid, fields, e.line, e.col);
                 typed(EK::StructLit(sid, fs), Ty::Struct(sid), line)
             }
@@ -2531,7 +2716,8 @@ impl<'a> Sema<'a> {
                     return error_expr(line);
                 };
                 let fs = self.lower_fields(cx, sid, fields, e.line, e.col);
-                typed(EK::NewObj(sid, fs), Ty::Ref(sid, Share::Shared), line)
+                let sh = if self.prog.structs[sid].region { Share::Plain } else { Share::Shared };
+                typed(EK::NewObj(sid, fs), Ty::Ref(sid, sh), line)
             }
             ExprKind::NewArray(ty, len) => {
                 let el = self.resolve_ty(ty);
@@ -3054,6 +3240,8 @@ impl<'a> Sema<'a> {
             parks: false,
             mode: 0,
             attr: if np { Some("nopark".into()) } else { None },   // the function type promises it: checked like `fn[nopark]`
+            annots: Vec::new(),
+            tparams: Vec::new(),
             line: e.line,
             col: e.col,
         };
@@ -3732,8 +3920,8 @@ fn stmt_returns(s: &TStmt) -> bool {
     match &s.kind {
         TS::Return(_) => true,
         TS::If(_, t, Some(e)) => block_returns(t) && block_returns(e),
-        TS::Block(b) | TS::Scope(b) | TS::Sync(_, b) => block_returns(b),
-        TS::Throw(..) => true,
+        TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Sync(_, b) => block_returns(b),
+        TS::Throw(..) | TS::Rethrow(..) => true,
         TS::Try(b, cs) => block_returns(b) && cs.iter().all(|c| block_returns(&c.body)),
         TS::Loop(b) => !block_breaks(b),
         TS::While(c, b) => matches!(c.kind, EK::Bool(true)) && !block_breaks(b),
@@ -3746,7 +3934,7 @@ fn block_breaks(b: &TBlock) -> bool {
         TS::Break | TS::BreakL(..) => true,
         TS::Labeled(i) => block_breaks(&TBlock { stmts: vec![(**i).clone()], ..Default::default() }),
         TS::If(_, t, e) => block_breaks(t) || e.as_ref().map(block_breaks).unwrap_or(false),
-        TS::Block(b) | TS::Scope(b) | TS::Sync(_, b) => block_breaks(b),
+        TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Sync(_, b) => block_breaks(b),
         TS::Try(b, cs) => block_breaks(b) || cs.iter().any(|c| block_breaks(&c.body)),
         _ => false, // a break inside a nested loop belongs to that loop
     })
@@ -3882,7 +4070,7 @@ pub(crate) fn walk_stmt(s: &TStmt, f: &mut dyn FnMut(&TStmt)) {
                 walk_stmts(e, f);
             }
         }
-        TS::While(_, b) | TS::Loop(b) | TS::Block(b) | TS::Scope(b) | TS::Sync(_, b) => walk_stmts(b, f),
+        TS::While(_, b) | TS::Loop(b) | TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Sync(_, b) => walk_stmts(b, f),
         TS::Labeled(i) => walk_stmt(i, f),
         TS::Try(b, cs) => {
             walk_stmts(b, f);
@@ -3913,7 +4101,7 @@ fn sync_walk_stmt<'a>(s: &'a TStmt, open: &mut Vec<&'a TExpr>, f: &mut dyn FnMut
                 sync_walk(e, open, f);
             }
         }
-        TS::While(_, b) | TS::Loop(b) | TS::Block(b) | TS::Scope(b) => sync_walk(b, open, f),
+        TS::While(_, b) | TS::Loop(b) | TS::Block(b) | TS::Scope(b) | TS::Region(b) => sync_walk(b, open, f),
         TS::Labeled(i) => sync_walk_stmt(i, open, f),
         TS::Try(b, cs) => {
             sync_walk(b, open, f);
@@ -3955,7 +4143,7 @@ pub(crate) fn visit_stmt(s: &TStmt, f: &mut dyn FnMut(&TExpr)) {
             f(c);
             visit_block(b, f);
         }
-        TS::Loop(b) | TS::Block(b) | TS::Scope(b) => visit_block(b, f),
+        TS::Loop(b) | TS::Block(b) | TS::Scope(b) | TS::Region(b) => visit_block(b, f),
         TS::Sync(ts, b) => {
             // naming an object to lock it only reads through it; it does not let the handle escape
             for (_, t) in ts {
@@ -3971,7 +4159,7 @@ pub(crate) fn visit_stmt(s: &TStmt, f: &mut dyn FnMut(&TExpr)) {
                 visit_block(&c.body, f);
             }
         }
-        TS::Return(None) | TS::Break | TS::Continue | TS::BreakL(..) => {}
+        TS::Return(None) | TS::Rethrow(_) | TS::Break | TS::Continue | TS::BreakL(..) => {}
     }
 }
 
@@ -4007,10 +4195,17 @@ pub(crate) fn visit_expr(e: &TExpr, f: &mut dyn FnMut(&TExpr)) {
 /// Does the handle held by variable `pid` get used in `e` in a way that lets it outlive the call?
 /// Fine: reading through it, comparing it, giving it to a parameter that itself only borrows.
 pub(crate) fn escapes(e: &TExpr, pid: VarId, ok_here: bool, borrowed: &[Vec<bool>]) -> bool {
-    let is_p = |x: &TExpr| matches!(x.kind, EK::Var(v) | EK::ObjRef(v) if v == pid);
+    // the handle itself, or an optional one unwrapped to be lent (`check(a)` where `a: ref Node?`)
+    let is_p = |x: &TExpr| match &x.kind {
+        EK::Var(v) | EK::ObjRef(v) => *v == pid,
+        EK::Unwrap(i) => matches!(i.kind, EK::Var(v) | EK::ObjRef(v) if v == pid),
+        _ => false,
+    };
     match &e.kind {
         EK::Var(v) | EK::ObjRef(v) if *v == pid => !ok_here,
         EK::Deref(a) => escapes(a, pid, true, borrowed),
+        // testing an optional handle for null reads it in place
+        EK::IsNull(a) => escapes(a, pid, true, borrowed),
         // using an optional handle's target (`n.v`) is a use in place, like a plain handle's
         EK::Unwrap(a) if ok_here => escapes(a, pid, true, borrowed),
         EK::Binary(BinOp::Eq | BinOp::Ne, a, b) => escapes(a, pid, true, borrowed) || escapes(b, pid, true, borrowed),
@@ -4060,7 +4255,7 @@ fn hint_stmt<'a>(s: &'a ast::Stmt, name: &str, out: &mut Vec<Option<&'a Expr>>) 
             hint_expr(iter, name, out);
             blk(body, out);
         }
-        StmtKind::Loop(b) | StmtKind::Block(b) | StmtKind::Scope(b) | StmtKind::Sync { body: b, .. } => blk(b, out),
+        StmtKind::Loop(b) | StmtKind::Block(b) | StmtKind::Scope(b) | StmtKind::Region(b) | StmtKind::Sync { body: b, .. } => blk(b, out),
         StmtKind::Labeled(_, s) => hint_stmt(s, name, out),
         StmtKind::Switch { subject, arms } => {
             hint_expr(subject, name, out);
@@ -4163,7 +4358,7 @@ fn stmt_mutates(s: &ast::Stmt, name: &str) -> bool {
         StmtKind::If { cond, then, els } => ex(cond) || blk(then) || els.as_ref().map_or(false, blk),
         StmtKind::While { cond, body } => ex(cond) || blk(body),
         StmtKind::For { iter, body, .. } => ex(iter) || blk(body),
-        StmtKind::Loop(b) | StmtKind::Block(b) | StmtKind::Scope(b) | StmtKind::Sync { body: b, .. } => blk(b),
+        StmtKind::Loop(b) | StmtKind::Block(b) | StmtKind::Scope(b) | StmtKind::Region(b) | StmtKind::Sync { body: b, .. } => blk(b),
         StmtKind::Labeled(_, s) => stmt_mutates(s, name),
         StmtKind::Switch { subject, arms } => ex(subject) || arms.iter().any(|a| blk(&a.body)),
         StmtKind::Try { body, catches } => blk(body) || catches.iter().any(|c| blk(&c.body)),

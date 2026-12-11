@@ -133,6 +133,9 @@ pub struct VarInfo {
     pub line: u32,
     /// a switch binding that names the payload in place: uses of the name are this place
     pub alias: Option<TExpr>,
+    /// a ref to a region struct read out of a field of an object that is already held (a borrowed parameter, or another such local), which
+    /// never escapes: it takes no hold of its own and releases none (D20)
+    pub no_hold: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -258,10 +261,14 @@ pub enum TS {
     Block(TBlock),
     /// `scope { }`: leaving it joins every child vthread the body started
     Scope(TBlock),
+    /// `region { }` (D20)
+    Region(TBlock),
     /// the first assignment of a global, which holds nothing to drop yet
     SetGlobal(usize, TExpr),
     /// throw a new exception object of this exception struct
     Throw(usize, Vec<(usize, TExpr)>),
+    /// `throw e` where `e` is the variable of an enclosing `catch`: the caught exception goes on
+    Rethrow(VarId),
     Try(TBlock, Vec<TCatch>),
     /// `sync (reads a; writes b) { }`: each target is a `Ref` to a counted object (mode true: written) whose lock is held for the body
     Sync(Vec<(bool, TExpr)>, TBlock),
@@ -310,6 +317,8 @@ pub struct StructInfo {
     pub is_extern: bool,
     /// `extern sync struct`: needs no lock and no `sync` block
     pub self_sync: bool,
+    /// `region struct` (D20): the objects live in a region and are freed whole; checked to be closed (scalars and refs to itself)
+    pub region: bool,
     pub cleanup: Option<FnId>,
     pub needs_drop: bool,
     /// holds a cleanup() (directly or inline): copying it would run the cleanup twice

@@ -1,0 +1,15 @@
+package t
+// @before, @afterReturning, @afterThrowing and @after on a normal return and on a throw. @after always runs.
+exception Boom { n: i64 }
+aspect Kinds {
+    @before(@t.k)          fn b(jp: JoinPoint<i64>) { println("before " + jp.name) }
+    @afterReturning(@t.k)  fn ar(jp: JoinPoint<i64>, r: i64) { println("returned " + str(r)) }
+    @afterThrowing(@t.k)   fn at(jp: JoinPoint<i64>) { println("threw " + jp.name) }
+    @after(@t.k)           fn a(jp: JoinPoint<i64>) { println("after " + jp.name) }
+}
+@t.k fn good(): i64 { return 5 }
+@t.k fn bad(): i64 throws Boom { throw Boom(1) }
+fn main() {
+    println(good())
+    try { bad() } catch (e: Boom) { println("caught") }
+}

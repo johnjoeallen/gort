@@ -1,0 +1,15 @@
+// `throw e` inside a catch rethrows the caught exception (a typed catch variable, or `Exception`); the catch variable keeps its own count.
+package t
+exception Boom { n: i64 }
+struct Customer { id: i64 }
+fn f(): i64 throws Boom { throw Boom(4) }
+fn g(): i64 throws Boom {
+    try { return f() } catch (e: Boom) { println("log"); throw e }
+}
+fn h(): i64 throws Exception {
+    try { return f() } catch (e: Exception) { println("any"); throw e }
+}
+fn main() {
+    try { g() } catch (e: Boom) { println(e.n) }
+    try { h() } catch (e: Exception) { println("outer") }
+}

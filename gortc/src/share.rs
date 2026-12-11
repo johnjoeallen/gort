@@ -630,7 +630,7 @@ impl<'a> Cx<'a> {
                 self.escape_in_block(b, &[]);
                 self.block(b);
             }
-            TS::Block(b) | TS::Scope(b) => self.block(b),
+            TS::Block(b) | TS::Scope(b) | TS::Region(b) => self.block(b),
             TS::Labeled(i) => self.stmt(i),
             TS::Try(b, cs) => {
                 self.block(b);
@@ -649,7 +649,7 @@ impl<'a> Cx<'a> {
                     self.open.pop();
                 }
             }
-            TS::Return(None) | TS::Break | TS::Continue | TS::BreakL(..) => {}
+            TS::Return(None) | TS::Rethrow(_) | TS::Break | TS::Continue | TS::BreakL(..) => {}
         }
     }
 

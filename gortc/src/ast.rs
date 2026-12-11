@@ -124,6 +124,8 @@ pub enum StmtKind {
     Block(Block),
     /// `scope { }`: the vthreads started inside are children of the scope; leaving it, normally or by return, break, continue or throw, waits for all of them
     Scope(Block),
+    /// `region { }`: `new` of a region struct inside allocates in a fresh region that lives until the block is left and every hold on it is released (D20)
+    Region(Block),
     Switch { subject: Expr, arms: Vec<Arm> },
     Throw(Expr),
     Try { body: Block, catches: Vec<Catch> },
@@ -195,6 +197,27 @@ pub struct FnDecl {
     pub mode: u8,
     /// `fn[nopark]` / `fn[yield]`: the effect attribute, if written
     pub attr: Option<String>,
+    /// `@pkg.name` / `@around(@pkg.name)` before the `fn` (aspects, D19)
+    pub annots: Vec<Annot>,
+    /// `fn wrap<R>` / `<R: Ref<T>>`: only advice in an `aspect` has these (R is bound to each target's result type)
+    pub tparams: Vec<(String, Option<TypeExpr>)>,
+    pub line: u32,
+    pub col: u32,
+}
+
+/// `@name` or `@name(arg)`; `name` is dotted, `arg` is the text between the parentheses (`@pkg.x`, `pkg.get*`, `2`).
+#[derive(Debug, Clone)]
+pub struct Annot {
+    pub name: String,
+    pub arg: Option<String>,
+    pub line: u32,
+    pub col: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct AspectDecl {
+    pub name: String,
+    pub advice: Vec<FnDecl>,
     pub line: u32,
     pub col: u32,
 }
@@ -222,6 +245,8 @@ pub struct StructDecl {
     pub is_extern: bool,
     /// `extern sync struct`: the C code synchronises itself, so the type takes no lock, no `ref` and needs no `sync` block
     pub self_sync: bool,
+    /// `region struct`: its objects live in a region, freed whole (D20)
+    pub is_region: bool,
     /// `struct Ring<T>`: a template, instantiated per use
     pub type_params: Vec<String>,
     pub line: u32,
@@ -249,6 +274,8 @@ pub enum Item {
     Global { name: String, ty: Option<TypeExpr>, init: Expr, line: u32, col: u32 },
     /// `extern impl Type { fn ... }`: more functions for a type declared elsewhere
     Impl(TypeExpr, Vec<FnDecl>),
+    /// `aspect Name { advice fns }`: woven into matching functions before type checking (weave.rs)
+    Aspect(AspectDecl),
 }
 
 #[derive(Debug, Clone)]

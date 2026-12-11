@@ -1,0 +1,5 @@
+// error: region struct `Node` is used through `ref Node`, not by value
+package t
+region struct Node { v: i64 }
+fn f(n: Node): i64 { return n.v }
+fn main() { }

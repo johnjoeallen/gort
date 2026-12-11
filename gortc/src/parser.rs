@@ -163,10 +163,20 @@ impl Parser {
                 items.push(Item::Global { name, ty, init, line: kw.line, col: kw.col });
             } else if self.is_kw("const") {
                 items.push(Item::Const(self.const_decl()?));
+            } else if self.is_kw("region") && matches!(&self.peek_at(1).tok, Tok::Ident(x) if x == "struct" || x == "enum" || x == "exception") {
+                self.bump();
+                let mut sd = self.struct_decl(false)?;
+                sd.is_region = true;
+                items.push(Item::Struct(sd));
             } else if self.is_kw("struct") || self.is_kw("enum") || self.is_kw("exception") {
                 items.push(Item::Struct(self.struct_decl(false)?));
-            } else if self.is_kw("fn") {
-                items.push(Item::Fn(self.fn_decl(false)?));
+            } else if self.is_kw("aspect") && matches!(&self.peek_at(1).tok, Tok::Ident(_)) {
+                items.push(Item::Aspect(self.aspect_decl()?));
+            } else if self.is_kw("fn") || self.is_sym("@") {
+                let annots = self.annots()?;
+                let mut f = self.method(false)?;
+                f.annots = annots;
+                items.push(Item::Fn(f));
             } else {
                 let t = self.cur().clone();
                 return self.err(&t, format!("expected a declaration, found {}", Self::describe(&t)));
@@ -174,6 +184,53 @@ impl Parser {
             self.skip_semis();
         }
         Ok(File { name: self.file.clone(), package, items })
+    }
+
+    /// `@a.b` and `@a(arg)` in front of a declaration
+    fn annots(&mut self) -> R<Vec<Annot>> {
+        let mut out = Vec::new();
+        while self.is_sym("@") {
+            let at = self.bump();
+            let mut name = self.ident()?.0;
+            while self.eat_sym(".") {
+                name = format!("{}.{}", name, self.ident()?.0);
+            }
+            let mut arg = None;
+            if self.eat_sym("(") {
+                let mut text = String::new();
+                while !self.is_sym(")") {
+                    let t = self.bump();
+                    match t.tok {
+                        Tok::Ident(x) => text.push_str(&x),
+                        Tok::Int(n) => text.push_str(&n.to_string()),
+                        Tok::Sym(x) => text.push_str(x),
+                        _ => return self.err(&t, "unexpected token in an annotation"),
+                    }
+                }
+                self.expect_sym(")")?;
+                arg = Some(text);
+            }
+            out.push(Annot { name, arg, line: at.line, col: at.col });
+        }
+        Ok(out)
+    }
+
+    fn aspect_decl(&mut self) -> R<AspectDecl> {
+        let kw = self.bump();
+        let (name, _) = self.ident()?;
+        self.expect_sym("{")?;
+        let mut advice = Vec::new();
+        loop {
+            self.skip_semis();
+            if self.eat_sym("}") {
+                break;
+            }
+            let annots = self.annots()?;
+            let mut f = self.fn_decl(false)?;
+            f.annots = annots;
+            advice.push(f);
+        }
+        Ok(AspectDecl { name, advice, line: kw.line, col: kw.col })
     }
 
     fn const_decl(&mut self) -> R<ConstDecl> {
@@ -208,7 +265,7 @@ impl Parser {
         let kw = self.bump();
         let (name, _) = self.ident()?;
         if is_exception && !self.is_sym("{") {
-            return Ok(StructDecl { name, fields: Vec::new(), methods: Vec::new(), variants: Vec::new(), is_enum, is_exception, is_extern, self_sync: false, type_params: Vec::new(), line: kw.line, col: kw.col });
+            return Ok(StructDecl { name, fields: Vec::new(), methods: Vec::new(), variants: Vec::new(), is_enum, is_exception, is_extern, self_sync: false, is_region: false, type_params: Vec::new(), line: kw.line, col: kw.col });
         }
         let mut type_params = Vec::new();
         if self.eat_sym("<") {
@@ -236,9 +293,15 @@ impl Parser {
             if self.eat_sym("}") {
                 break;
             }
+            let annots = self.annots()?;
+            if !annots.is_empty() && !(self.is_kw("fn") || self.is_kw("static") || self.is_kw("parks") || self.is_kw("reads") || self.is_kw("writes")) {
+                let t = self.cur().clone();
+                return self.err(&t, "an annotation must be followed by a `fn`");
+            }
             if self.is_kw("fn") || self.is_kw("static") || self.is_kw("parks") || ((self.is_kw("reads") || self.is_kw("writes")) && matches!(&self.peek_at(1).tok, Tok::Ident(x) if matches!(x.as_str(), "fn" | "parks" | "static"))) {
                 let mut f = self.method(true)?;
                 f.is_extern = is_extern;
+                f.annots = annots;
                 methods.push(f);
             } else if is_enum {
                 let (vname, vt) = self.ident()?;
@@ -275,7 +338,7 @@ impl Parser {
                 fields.push(FieldDecl { name: fname, owns, ty, default, line: ft.line, col: ft.col });
             }
         }
-        Ok(StructDecl { name, fields, methods, variants, is_enum, is_exception, is_extern, self_sync: false, type_params, line: kw.line, col: kw.col })
+        Ok(StructDecl { name, fields, methods, variants, is_enum, is_exception, is_extern, self_sync: false, is_region: false, type_params, line: kw.line, col: kw.col })
     }
 
     fn fn_decl(&mut self, in_struct: bool) -> R<FnDecl> {
@@ -291,6 +354,19 @@ impl Parser {
         if self.eat_sym("::") {
             owner = Some(name);
             name = self.ident()?.0;
+        }
+        // `<R>` or `<R: Ref<T>>`: advice in an aspect
+        let mut tparams = Vec::new();
+        if self.eat_sym("<") {
+            loop {
+                let pn = self.ident()?.0;
+                let bound = if self.eat_sym(":") { Some(self.type_expr()?) } else { None };
+                tparams.push((pn, bound));
+                if !self.eat_sym(",") {
+                    break;
+                }
+            }
+            self.expect_sym(">")?;
         }
         self.expect_sym("(")?;
         let mut params = Vec::new();
@@ -323,7 +399,7 @@ impl Parser {
             let t = self.cur().clone();
             return self.err(&t, format!("expected '{{', found {}", Self::describe(&t)));
         };
-        Ok(FnDecl { name, owner, is_static: false, params, ret, throws, body, is_extern: false, parks: false, mode: 0, attr, line: kw.line, col: kw.col })
+        Ok(FnDecl { name, owner, is_static: false, params, ret, throws, body, is_extern: false, parks: false, mode: 0, attr, annots: Vec::new(), tparams, line: kw.line, col: kw.col })
     }
 
     // ---------------- types ----------------
@@ -572,6 +648,10 @@ impl Parser {
         if self.is_kw("scope") {
             self.bump();
             return Ok(mk(StmtKind::Scope(self.block()?)));
+        }
+        if self.is_kw("region") && matches!(&self.peek_at(1).tok, Tok::Sym(x) if *x == "{") {
+            self.bump();
+            return Ok(mk(StmtKind::Region(self.block()?)));
         }
         if self.is_kw("mutate") {
             return self.err(&t, "`mutate` is gone: lock an object for writing with `sync (writes x) { }`".to_string());

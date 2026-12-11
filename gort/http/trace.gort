@@ -1,0 +1,19 @@
+// http/trace.gort - ILLUSTRATIVE (D19, aspects). gortc weaves aspects (src/weave.rs, tests/aspect), but this file uses Instant, log and
+// JoinPoint<R> types the runtime does not declare yet, so it is not built.
+// Shows a timing aspect applied to any function marked @http.traced, whatever it returns.
+package http
+
+aspect Tracing {
+    // Runs around every function marked @traced. Advice wraps the whole call, outside any sync body in the target.
+    @around(@http.traced)                     // pointcut names the annotation by its fully qualified package name
+    fn timed<R>(jp: JoinPoint<R>): R throws Exception {   // R is bound per target: advice never fixes the return type
+        let start = Instant.now()
+        let r = jp.proceed()          // direct call of the original handler
+        log.info(jp.name + " took " + (Instant.now() - start))
+        return r
+    }
+}
+
+// Usage: a marked function is woven (R = Ref<Resp> here); unmarked functions are untouched.
+//   @http.traced fn count(): i64 { ... }   // same advice, R = i64
+//   @http.traced fn getUser(req: Request): Ref<Resp> throws Exception { ... }

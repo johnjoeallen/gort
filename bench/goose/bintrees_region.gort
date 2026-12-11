@@ -1,0 +1,46 @@
+package bench
+// Benchmarks Game binary-trees, same shape as Goose's bench/goose/bintrees.goose (max depth 17, min depth 4).
+// D20: Node is a region struct; each tree is built in its own `region { }`, and the whole region goes when the tree is dropped.
+region struct Node { l: ref Node?, r: ref Node? }
+
+fn make(depth: usize): ref Node {
+    if (depth == 0) { return new Node { } }
+    ref Node l = make(depth - 1)
+    ref Node r = make(depth - 1)
+    return new Node { l: l, r: r }
+}
+fn check(n: ref Node): i64 {
+    var t: i64 = 1
+    ref Node? a = n.l
+    if (a != null) { t += check(a) }
+    ref Node? b = n.r
+    if (b != null) { t += check(b) }
+    return t
+}
+fn treeCheck(depth: usize): i64 {
+    region {
+        ref Node root = make(depth)
+        return check(root)
+    }
+}
+fn main() {
+    let t0 = Instant.now()
+    let maxDepth: usize = 17
+    println(treeCheck(maxDepth + 1))
+    region {
+        ref Node long = make(maxDepth)
+        var d: usize = 4
+        while (d <= maxDepth) {
+            var iters: usize = 1
+            for (k in 0..(maxDepth - d + 4)) { iters *= 2 }
+            var sum: i64 = 0
+            for (i in 0..iters) { sum += treeCheck(d) }
+            println(iters)
+            println(d)
+            println(sum)
+            d += 2
+        }
+        println(check(long))
+    }
+    println("ms " + str((Instant.now() - t0) / 1000000))
+}

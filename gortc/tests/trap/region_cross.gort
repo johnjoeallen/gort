@@ -1,0 +1,14 @@
+// expect-exit: 101
+// stderr: a region struct field was given a ref into another region
+package t
+region struct Node { next: ref Node?, v: i64 }
+fn main() {
+    ref Node? outer = null
+    region {
+        outer = new Node { v: 1 }
+        region {
+            ref Node inner = new Node { v: 2 }
+            outer.next = inner
+        }
+    }
+}

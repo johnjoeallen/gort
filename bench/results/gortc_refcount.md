@@ -2,7 +2,7 @@ Median picoseconds per iteration, gortc output, `-O2`, one thread pinned to one 
 
 | workload | ref | shared | ref built with --atomic-refs | shared / ref |
 |---|---|---|---|---|
-| store | 573 | 7241 | 7248 | 12.6x |
-| sync | 543 | 7783 | 8507 | 14.3x |
-| alloc | 10320 | 13933 | 13936 | 1.4x |
-| list | 14652 | 68227 | 37839 | 4.7x |
+| store | 555 | 7235 | 7245 | 13.0x |
+| sync | 542 | 7777 | 8500 | 14.3x |
+| alloc | 825 | 4528 | 4523 | 5.5x |
+| list | 4891 | 57317 | 27480 | 11.7x |

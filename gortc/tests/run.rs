@@ -144,3 +144,46 @@ fn samples_check() {
         assert!(r.status.success(), "gort/{} does not type-check:\n{}", sample, String::from_utf8_lossy(&r.stderr));
     }
 }
+
+// ---- aspects (D19, src/weave.rs): tests/aspect/{ok,err}
+
+fn aspect_files(dir: &str) -> Vec<PathBuf> {
+    let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aspect").join(dir);
+    let mut v: Vec<PathBuf> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().map(|e| e == "gort").unwrap_or(false)).collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn aspect_ok_programs() {
+    for p in aspect_files("ok") {
+        let r = run_program(&p);
+        let want = std::fs::read_to_string(p.with_extension("out")).unwrap();
+        assert!(r.status.success(), "{}: exit {:?}\nstderr: {}", p.display(), r.status.code(), String::from_utf8_lossy(&r.stderr));
+        assert_eq!(String::from_utf8_lossy(&r.stdout), want, "{}: output differs", p.display());
+    }
+}
+
+#[test]
+fn aspect_rejected_programs() {
+    for p in aspect_files("err") {
+        let want = header(&p, "error");
+        assert!(!want.is_empty(), "{}: no `// error:` line", p.display());
+        let r = Command::new(gortc()).arg("emit").arg(&p).output().unwrap();
+        assert_eq!(r.status.code(), Some(1), "{}: should fail to compile", p.display());
+        let err = String::from_utf8_lossy(&r.stderr);
+        for w in want {
+            assert!(err.contains(&w), "{}: expected `{}` in\n{}", p.display(), w, err);
+        }
+    }
+}
+
+#[test]
+fn aspect_notes_list_woven_join_points() {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aspect/ok/unmatched.gort");
+    let r = Command::new(gortc()).args(["run", "--notes"]).arg(&p).output().unwrap();
+    let err = String::from_utf8_lossy(&r.stderr);
+    assert!(err.contains("marked"), "--notes should list the woven `marked`:\n{}", err);
+    assert!(err.contains("woven: marked"), "expected `woven: marked <- ...`:\n{}", err);
+    assert!(!err.contains("woven: plain"), "`plain` must not be woven:\n{}", err);
+}

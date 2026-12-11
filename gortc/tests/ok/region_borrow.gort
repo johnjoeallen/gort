@@ -1,0 +1,40 @@
+package t
+// D20: a ref read out of a borrowed object's field takes no hold when it is only looked at or lent on; one that is returned or kept does.
+region struct Node { next: ref Node?, v: i64 }
+struct Box { n: ref Node? }
+fn sumFrom(n: ref Node): i64 {
+    var t: i64 = n.v
+    ref Node? a = n.next
+    if (a != null) { t += sumFrom(a) }
+    return t
+}
+fn second(n: ref Node): ref Node? {
+    ref Node? a = n.next
+    return a
+}
+fn keep(n: ref Node, b: ref Box) {
+    ref Node? a = n.next
+    b.n = a
+}
+fn build(len: i64): ref Node {
+    ref Node head = new Node { v: len }
+    if (len > 1) { head.next = build(len - 1) }
+    return head
+}
+fn main() {
+    region {
+        ref Node h = build(6)
+        println(sumFrom(h))
+        ref Node? s = second(h)
+        println(s != null)
+        ref Box b = new Box { n: null }
+        keep(h, b)
+        println(b.n != null)
+    }
+    println(sumFrom(build2()))
+}
+fn build2(): ref Node {
+    region {
+        return build(4)
+    }
+}

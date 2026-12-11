@@ -1,0 +1,6 @@
+// error: advice `wrap` throws Boom, which it does not declare
+package t
+exception Boom { n: i64 }
+aspect A { @before(@t.x) fn wrap(jp: JoinPoint<i64>) { throw Boom(1) } }
+@t.x fn f(): i64 { return 1 }
+fn main() { f() }

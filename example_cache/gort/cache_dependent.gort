@@ -1,0 +1,199 @@
+// cache_dependent.gort - slot-per-key variant using a PROPOSED dependent head. NOT IN THE SPEC. NOT COMPILED (gortc not run).
+//
+// PROPOSAL (invented for this comparison; no doc describes it):
+//   sync(write s = cache.find(key)) { ... s ... }      // also `sync(read s = ...)`
+//   `find` is a `[lookup]` method. The head runs it under the lock of the object it reads (here `index`), takes the lock of the
+//   returned slot, then releases the index lock (hand-over-hand), and runs the body with only `s` held. The body is an ordinary
+//   sync/mutate body: it may not park, call a parking function, or enter another block.
+//   Open, and unproven: (a) whether hand-over-hand is "nesting" under the no-nested-blocks rule (here it is one acquisition, one head);
+//   (b) lock order between index and slot (06-locks.md orders by lock-word address; here the order is fixed index-then-slot, which can
+//   deadlock against any block that holds a slot and wants the index, so NO block in this file does that); (c) a [lookup] body must not
+//   park, and may insert (it takes the index lock exclusively; a read-then-insert fast path would be a refinement).
+//
+// How it differs from cache_bucketed.gort: no 4-way sets, no victim search, no bypass. The lock is per key, so unrelated keys never
+// share a lock beyond the brief index hop. The cost is that capacity needs its own eviction pass (below), and a slot can die while
+// a caller is on its way to it (the `dead` flag and the retry loop).
+//
+// ASSUMPTIONS (this file is self-contained so it does not clash with cache_bucketed.gort):
+//  B1. All of A2 (per-object locks, REQUIRED here), A3 (Flag + waitAny), A5 (hash not needed; randBelow not needed), A7, A8, A9, A10
+//      from cache_bucketed.gort apply. Bare `sync { }` / `mutate { }` is A1 there; here the dependent head replaces the footprint.
+//  B4. Creators: a `static fn` named like its struct, overloadable, non-parking, `new T {}` still legal anywhere (A11 in cache_bucketed.gort).
+//  B2. `Map<String, Ref<Slot>>` has get(key): Ref<Slot>?, insert, remove, count, and `sampleKeys(n): Array<String>` (a bounded sample;
+//      invented, because the docs show no way to pick eviction candidates). All are non-parking.
+//  B3. `[lookup]` also allowed on a method that returns null (`peek`).
+
+package cache_dependent
+import runtime
+
+const CAPACITY_SLACK: usize = 0            // an eviction pass runs when count > capacity + slack
+const EVICT_SAMPLE: usize = 8
+
+exception DbError { message: String }
+
+fn loadFromDb(key: String): String throws DbError {     // parks: only ever called outside a block
+    sleep(Duration.millis(50))
+    return "value-of-" + key
+}
+
+// Result of one load, written once before the Flag is set (same reasoning as cache_bucketed.gort G3/G4).
+struct Outcome {
+    value: String
+    failed: bool
+    message: String
+    static fn Outcome(): Ref<Outcome> { return new Outcome { value: "", failed: false, message: "" } }   // creator (B4): empty, not yet written
+}
+struct Pending {
+    done: Flag                                           // extern: self-synchronising (R8)
+    outcome: Ref<Outcome>                                // write-once handle to a mutable object: access needs a block on the Outcome
+    static fn Pending(): Ref<Pending> {
+        return new Pending { done: Flag.Flag(), outcome: Outcome.Outcome() }
+    }
+}
+
+// One slot per key. Every field is mutable, so every access from outside needs the slot's own block (R1).
+struct Slot {
+    value: String
+    expiresAt: Instant
+    pending: Ref<Pending>?                                 // non-null while loading
+    dead: bool                                           // set by the evictor; a getter that sees it retries with a fresh slot
+}
+
+struct Cache {
+    index: Ref<Map<String, Ref<Slot>>>                   // write-once handle; the Map is mutable, so `find`/`peek` run under its lock
+    ttl: Duration                                        // write-once
+    capacity: usize                                      // write-once
+    evictWake: Signal                                    // extern: notify() from a [lookup] is allowed (plain, non-parking)
+
+    static fn Cache(capacity: usize): Ref<Cache> { return Cache.Cache(capacity, Duration.seconds(60)) }   // overloaded creator
+
+    static fn Cache(capacity: usize, ttl: Duration): Ref<Cache> {
+        return new Cache { index: new Map<String, Ref<Slot>> {}, ttl: ttl, capacity: capacity, evictWake: Signal.Signal() }
+    }
+
+    // PROPOSED [lookup]: runs under the index lock (exclusive, because it may insert). Never parks. Returns the live slot for key.
+    [lookup] fn find(key: String): Ref<Slot> {
+        let s = index.get(key)
+        if (s != null) return s
+        let fresh = new Slot { value: "", expiresAt: Instant.zero(), pending: null, dead: false }
+        index.insert(key, fresh)                         // publishes `fresh` (R5)
+        if (index.count > capacity + CAPACITY_SLACK) evictWake.notify()
+        return fresh
+    }
+
+    // PROPOSED [lookup] returning null when the key has no slot. Used by the evictor so it never creates a slot.
+    [lookup] fn peek(key: String): Ref<Slot>? { return index.get(key) }
+
+    fn get(key: String): String throws DbError {
+        let mine = Pending.Pending()                         // allocated before any block, used only if this caller starts the load
+        loop {
+            var slot: Ref<Slot>? = null
+            var pending: Ref<Pending>? = null
+            var found: String? = null
+            var started = false
+            var retry = false
+
+            // (1)+(2) one head: hit check, join, or start. Exactly one slot lock held; the index lock is already gone.
+            sync(write s = find(key)) {                  // footprint: writes s (this key's slot only)
+                if (s.dead) {
+                    retry = true                         // the evictor retired this slot; find() will make a new one
+                } else if (s.pending != null) {
+                    pending = s.pending                    // join the load in progress
+                } else if (s.expiresAt > Instant.now()) {
+                    found = s.value                      // fresh hit (never a stale value: expiry is checked under the lock)
+                } else {
+                    s.pending = mine                      // miss or expired: start the load
+                    pending = mine
+                    started = true
+                }
+                slot = s                                 // copy the Ref out (takes a count) so the loader can finish it later
+            }                                            // never parks: Instant.now is a plain extern; no nesting; find already returned
+            if (retry) { yield(); continue }             // yield() parks, so it is outside the block
+            if (found != null) return found
+
+            // (3) the starter spawns the loader (own vthread; runLoad throws nothing)
+            if (started) spawn runLoad(slot, key, ttl, pending)
+
+            // (4) everyone waits outside any lock, then reads the outcome
+            waitAny(pending.done.wakeup())
+            return readOutcome(pending)
+        }
+    }
+}
+
+fn readOutcome(pending: Ref<Pending>): String throws DbError {
+    var value = ""
+    var failed = false
+    var message = ""
+    sync(read o = pending.outcome) {                      // footprint: reads the Outcome (mutable, incoming: R1); pending.outcome hop is write-once
+        value = o.value
+        failed = o.failed
+        message = o.message
+    }                                                    // never parks, no nesting
+    if (failed) throw DbError(message)
+    return value
+}
+
+// The loader vthread. Throws nothing, so it can be spawned.
+fn runLoad(slot: Ref<Slot>, key: String, ttl: Duration, pending: Ref<Pending>) {
+    var value = ""
+    var failed = false
+    var message = ""
+    try {
+        value = loadFromDb(key)                          // parks: outside every block
+    } catch (e: DbError) {
+        failed = true
+        message = e.message
+    } catch (e: Exception) {
+        failed = true
+        message = "loader failed"
+    }
+    let expires = Instant.now() + ttl                    // TTL from load completion
+
+    sync(write o = pending.outcome) {                     // footprint: writes the Outcome; the result slot is written before completion
+        o.value = value
+        o.failed = failed
+        o.message = message
+    }                                                    // sequential with the next block, not nested
+
+    sync(write s = slot) {                               // footprint: writes this key's slot (a plain head: no lookup needed, we hold it)
+        if (s.pending == pending) {                        // identity: still our pending (always true unless the slot was replaced)
+            s.pending = null                              // pending cleared in both cases
+            if (!failed) {
+                s.value = value
+                s.expiresAt = expires
+            } else {
+                s.expiresAt = Instant.zero()             // nothing cached: the slot stays, empty, so the next get starts a fresh load
+            }
+        }
+    }                                                    // never parks, no nesting
+
+    pending.done.set()                                    // completes the load (extern, no block)
+}
+
+// Capacity: a background vthread, spawned once by the owner (not shown), keeps the index near `capacity`.
+// Loading slots are never evicted, so two loads for one key cannot exist. Each phase is its own block; none is nested.
+fn evictLoop(cache: Ref<Cache>) {
+    loop {
+        waitAny(cache.evictWake.wakeup())                // parks: outside every block
+        var keys: Array<String> = Array<String>.empty()
+        sync(read idx = cache.index) {                   // footprint: reads the index
+            keys = idx.sampleKeys(EVICT_SAMPLE)          // B2: bounded, non-parking
+        }
+        var i = 0
+        while (i < keys.length) {
+            var retired: Ref<Slot>? = null
+            sync(write s = cache.peek(keys[i])) {        // footprint: writes that one slot (peek returns null => the head is skipped, B3)
+                if (s.pending == null && s.expiresAt <= Instant.now()) {
+                    s.dead = true                        // getters now retry instead of using it
+                    retired = s
+                }
+            }
+            if (retired != null) {
+                sync(write idx = cache.index) {          // footprint: writes the index (the slot lock is already released)
+                    if (idx.get(keys[i]) == retired) idx.remove(keys[i])   // only if the slot was not replaced meanwhile
+                }
+            }
+            i += 1
+        }
+    }
+}

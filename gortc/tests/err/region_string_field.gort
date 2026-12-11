@@ -1,0 +1,4 @@
+// error: a region struct holds only scalars, value structs of scalars and refs to itself
+package t
+region struct Rec { name: String, n: i64 }
+fn main() { }

@@ -1,0 +1,5 @@
+// error: region struct `Node` has no shared form
+package t
+region struct Node { v: i64 }
+fn f(n: shared Node): i64 { return n.v }
+fn main() { }

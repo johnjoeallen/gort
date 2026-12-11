@@ -1,0 +1,5 @@
+// error: @around advice `wrap` must return the join point's result type
+package t
+aspect A { @around(@t.x) fn wrap<R>(jp: JoinPoint<R>) { jp.proceed() } }
+@t.x fn f(): i64 { return 1 }
+fn main() { f() }

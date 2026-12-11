@@ -22,3 +22,6 @@ site/
 /bench/c/mixed_[0-9]*
 /bench/c/split_[0-9]
 /bench/c/service_split_[0-9]
+/bench/go/gofibers
+/bench/httpmid/go/httpmid_go
+/bench/httpmid/java/out/

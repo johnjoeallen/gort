@@ -1,0 +1,6 @@
+// error: advice `wrap` returns i64 but `make` returns Ref<Customer>
+package t
+struct Customer { id: i64 }
+aspect A { @around(@t.x) fn wrap(jp: JoinPoint<i64>): i64 { return jp.proceed() } }
+@t.x fn make(): Ref<Customer> { return new Customer { id: 1 } }
+fn main() { make() }

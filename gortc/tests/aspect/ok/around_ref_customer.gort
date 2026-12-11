@@ -1,0 +1,22 @@
+package t
+// @around on a method returning Ref<Customer>: R = Ref<Customer>, the handle passes through the wrapper unchanged (no extra retain/release).
+// The runtime fails the run (exit 70) if a counted object is still live at exit, so a leaked or double-dropped handle shows up here.
+struct Customer { id: i64 }
+aspect Counting {
+    @around(@t.counted)
+    fn wrap<R>(jp: JoinPoint<R>): R {
+        println("enter " + jp.name)
+        let r = jp.proceed()
+        println("leave " + jp.name)
+        return r
+    }
+}
+struct Repo {
+    @t.counted
+    fn find(id: i64): Ref<Customer> { return new Customer { id: id } }
+}
+fn main() {
+    let repo = Repo {}
+    let c = repo.find(7)
+    println(c.id)
+}

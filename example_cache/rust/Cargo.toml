@@ -1,0 +1,9 @@
+[package]
+name = "cache_examples"
+version = "0.1.0"
+edition = "2021"
+
+# with_moka.rs needs these; lib.rs needs nothing. NOT BUILT as a whole.
+[dependencies]
+moka = { version = "0.12", features = ["future"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

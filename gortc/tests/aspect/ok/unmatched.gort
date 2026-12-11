@@ -1,0 +1,6 @@
+package t
+// A function nothing matches is not woven (checked in tests/run.rs against `--notes`: no woven join point is listed for `plain`).
+aspect Log { @around(@t.log) fn wrap<R>(jp: JoinPoint<R>): R { println("log"); return jp.proceed() } }
+fn plain(): i64 { return 1 }
+@t.log fn marked(): i64 { return 2 }
+fn main() { println(plain()); println(marked()) }

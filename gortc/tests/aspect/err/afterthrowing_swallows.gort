@@ -1,0 +1,6 @@
+// error: @afterThrowing observes; only @around may swallow a throw
+package t
+exception Boom { n: i64 }
+aspect A { @afterThrowing(@t.x) fn wrap(jp: JoinPoint<i64>): i64 { return 0 } }
+@t.x fn f(): i64 throws Boom { throw Boom(1) }
+fn main() { try { f() } catch (e: Boom) { } }

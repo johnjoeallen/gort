@@ -1,0 +1,4 @@
+// error: cannot be extern, an enum or an exception
+package t
+region exception Boom
+fn main() { }

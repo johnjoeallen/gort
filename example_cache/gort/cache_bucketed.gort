@@ -1,0 +1,215 @@
+// cache_bucketed.gort - variant A: per-key coalescing cache, 4-way set-associative, one lock per bucket.
+// NOT COMPILED: gortc was not run on this file. Written from docs/sharing.md, gort-design.md 6-7, runtime/leaves.gort,
+// runtime/sync.gort, docs/architecture/suspension.md 1.2, docs/journey/06-locks.md and D18 (open-decisions.md).
+// The repo's own code (gort/redis/db.gort, gort/http/store.gort) is the style reference.
+//
+// ASSUMPTIONS (nothing here is in the spec as written):
+//  A1. Bare `sync { }` (read) and `mutate { }` (write) with the lock footprint INFERRED. The docs and redis/db.gort write an explicit
+//      head, `sync (reads store)`; README.md says "sync (read) and mutate (write)". The `footprint:` comments below are what I expect the
+//      compiler to infer, and are what the explicit head would say.
+//  A2. D18 "Locking" is OPEN. I assume each mutable object has its own lock (the sharing.md examples assume this too), so a block on the
+//      Bucket does NOT cover the Slot of a Pending, and each needs its own block. A Bucket's `owns` array is covered by the Bucket's block (manual 5.5).
+//      If the other reading wins (a lock covers what it points to) the two Slot blocks fold into the Bucket blocks and nothing else changes.
+//  A3. Flag has no wait(). Waiting is waitAny(flag.wakeup()). Flag is sticky, so a set() that happens before the wait is not lost, and it
+//      wakes every waiter (sync.gort). This is the level-triggered completion. Flag.set() is idempotent, so no guard is needed.
+//  A4. `buckets: Array<Ref<Bucket>>` is filled in the Cache creator while local and its elements are never reassigned. I ASSUME that makes reading
+//      cache.buckets[i] need no block (write-once, R3, extended from fields to elements of an array that is never written after
+//      construction). The docs only state the rule for fields. If it does not hold, every get() needs one more `sync` block on `buckets`.
+//  A5. `extern fn hash(s: String): u64` and `extern fn randBelow(n: usize): usize` exist, are plain (non-parking) externs. Neither is in leaves.gort.
+//  A6. `Array<Entry[WAYS]>` is a fixed-length inline array of Entry, zero-initialised (used=false, key="", pending=null); `Entry {}` builds a zero Entry.
+//  A7. A nullable Ref field narrows after a null check, as `prev.expiresAt != null` does in redis/db.gort. `==` between Ref<T>? and Ref<T> is
+//      identity (sharing.md example 7). String `+` concatenates. `Instant + Duration` and `Instant > Instant` exist (db.gort).
+//  A8. try/catch with several catch clauses, and `catch (e: Exception)` as the catch-all, as in gort/redis/server.gort.
+//  A9. A loader vthread that is CANCELLED (rather than failing) unwinds without completing its pending, and its waiters would hang. Not solved
+//      here: a cleanup() cannot enter a block, so it could only set() the Flag and not free the way. Open question for the design.
+//  A10. Panics: Gort has exceptions only; there is no catchable panic. A trap (bounds check) in the loader kills the process, it is not "a failure".
+//  A11. PROPOSAL (agreed in discussion, not in the docs): a `static fn` named exactly like its struct is a CREATOR. It is only a convention-with-a-name:
+//      `new T { ... }` stays legal anywhere, so a creator hides nothing. Creators may be OVERLOADED (by parameter types). A creator must not park, and its
+//      result is `fresh` (inferred from `return new ...`), so the caller holds a local object until it escapes. `make` was only a naming convention.
+//      Extern runtime creators follow suit: Flag.Flag(), Signal.Signal(). Creators are SCOPED to their type: the call is `Pending.Pending()`, `Cache.Cache(64, ttl)`, `Flag.Flag()`, never a bare
+//      `Pending()`. That also settles a call to a creator from inside its own type (`Cache.Cache(n, DEFAULT_TTL)`).
+
+package cache
+import runtime
+
+const WAYS: usize = 4
+const DEFAULT_TTL: Duration = Duration.seconds(60)
+
+exception DbError { message: String }
+
+extern fn hash(s: String): u64                           // A5
+extern fn randBelow(n: usize): usize                     // A5
+
+// The slow database. It parks (sleep), so it can only be called outside any block (suspension.md 1.2).
+fn loadFromDb(key: String): String throws DbError {
+    sleep(Duration.millis(50))
+    return "value-of-" + key
+}
+
+// The result slot. Written once by the loader, before the Flag is set, then read by every waiter. Its fields ARE mutable (written after
+// construction), so each access from a non-local reference needs a block on the Slot (R1); see A2.
+struct Slot { value: String, failed: bool, message: String }
+
+// A pending is immutable: both fields are write-once handles, so reading pending.done and pending.slot needs no block anywhere.
+struct Pending {
+    done: Flag                                           // extern, self-synchronising (R8): set()/wakeup() need no block
+    slot: Ref<Slot>
+    static fn Pending(): Ref<Pending> {                      // fresh result: local in the caller until it is published
+        return new Pending { done: Flag.Flag(), slot: new Slot { value: "", failed: false, message: "" } }
+    }
+}
+
+struct Entry {
+    used: bool
+    key: String
+    value: String
+    expiresAt: Instant
+    pending: Ref<Pending>?                                 // non-null while loading: that way is pinned
+}
+
+// Everything one bucket lock protects. `ways` is owned, so a block on the Bucket covers the array and the inline Entry values in it.
+struct Bucket {
+    owns ways: Array<Entry[WAYS]>
+}
+
+// Callers hold a block on b; a Ref parameter needs none in the callee (manual 5.x, sharing.md R7). Both are [nopark] and only loop to WAYS.
+
+// summary: reads b
+fn[nopark] findWay(b: Ref<Bucket>, key: String): i64 {
+    var i = 0
+    while (i < WAYS) {
+        if (b.ways[i].used && b.ways[i].key == key) return i
+        i += 1
+    }
+    return -1
+}
+
+// A free way, else a random way that is not loading, else -1 (all four loading: the caller bypasses the cache).
+// summary: reads b   (randBelow is a plain extern: allowed in a body, suspension.md 1.2)
+fn[nopark] pickVictim(b: Ref<Bucket>): i64 {
+    var i = 0
+    var candidates = 0
+    while (i < WAYS) {
+        if (!b.ways[i].used) return i
+        if (b.ways[i].pending == null) candidates += 1
+        i += 1
+    }
+    if (candidates == 0) return -1
+    var pick = randBelow(candidates)
+    i = 0
+    while (i < WAYS) {
+        if (b.ways[i].pending == null) {
+            if (pick == 0) return i
+            pick -= 1
+        }
+        i += 1
+    }
+    return -1
+}
+
+struct Cache {
+    buckets: Array<Ref<Bucket>>                          // write-once handle; elements never reassigned after the creator (A4)
+    ttl: Duration                                        // write-once, plain data
+
+    static fn Cache(nBuckets: usize): Ref<Cache> { return Cache.Cache(nBuckets, DEFAULT_TTL) }   // overloaded creator (A11)
+
+    static fn Cache(nBuckets: usize, ttl: Duration): Ref<Cache> {
+        let c = new Cache { buckets: Array<Ref<Bucket>>.ofLength(nBuckets), ttl: ttl }
+        var i = 0
+        while (i < nBuckets) {                           // c is still local (no spawn, nothing stored): no block needed (R2)
+            c.buckets[i] = new Bucket {}
+            i += 1
+        }
+        return c
+    }
+
+    fn get(key: String): String throws DbError {
+        let b = buckets[hash(key) % buckets.length]      // buckets: write-once (A4), so no block
+
+        // (1) hit check. Concurrent readers of the same key share the read lock.
+        var found: String? = null
+        sync {                                           // footprint: reads b     (b.ways is mutable, b is incoming: R1)
+            let i = findWay(b, key)                      //   findWay summary: reads b
+            if (i >= 0 && b.ways[i].pending == null && b.ways[i].expiresAt > Instant.now()) found = b.ways[i].value
+        }                                                // never parks: findWay is [nopark]; Instant.now is a plain extern. no nesting.
+        if (found != null) return found
+
+        // (2) join or start. Allocation is done BEFORE the block (as db.gort does) so the write-locked region stays short.
+        let mine = Pending.Pending()
+        var pending: Ref<Pending> = mine
+        var started = false
+        mutate {                                         // footprint: writes b     (stores into b.ways)
+            let now = Instant.now()
+            var i = findWay(b, key)                      //   summary: reads b, fine under writes
+            if (i >= 0 && b.ways[i].pending != null) {
+                pending = b.ways[i].pending                // join: copy the Ref out (takes a count)
+            } else if (i >= 0 && b.ways[i].expiresAt > now) {
+                found = b.ways[i].value                  // another caller finished between our two blocks
+            } else {
+                if (i < 0) i = pickVictim(b)             //   summary: reads b. An expired same-key way is reused as is.
+                if (i >= 0) b.ways[i] = Entry { used: true, key: key, value: "", expiresAt: now, pending: mine }   // publishes `mine` (R5)
+                started = true                           // i < 0: all four ways loading, load without caching (bypass)
+            }
+        }                                                // never parks: only [nopark] callees, new, Ref copies. no nesting.
+        if (found != null) return found
+
+        // (3) the caller that started the load spawns the loader. spawn needs a function that throws nothing: runLoad catches everything.
+        if (started) spawn runLoad(b, key, ttl, pending)  // publishes b and pending (R5): both are already shared
+
+        // (4) everyone, including the starter, waits and then reads the result. The wait is outside every block.
+        waitAny(pending.done.wakeup())                    // parks; Flag is sticky, so a set() that already happened is seen (A3)
+        var value = ""
+        var failed = false
+        var message = ""
+        sync {                                           // footprint: reads pending.slot   (Slot is mutable and incoming; own lock, A2)
+            value = pending.slot.value                    //   pending.slot itself is write-once: no block for that hop
+            failed = pending.slot.failed
+            message = pending.slot.message
+        }                                                // never parks, no nesting
+        if (failed) throw DbError(message)
+        return value
+    }
+}
+
+// The loader vthread. Throws nothing, so it can be spawned (leaves.gort, `spawn`).
+fn runLoad(b: Ref<Bucket>, key: String, ttl: Duration, pending: Ref<Pending>) {
+    var value = ""
+    var failed = false
+    var message = ""
+    try {
+        value = loadFromDb(key)                          // parks: outside every block
+    } catch (e: DbError) {
+        failed = true
+        message = e.message
+    } catch (e: Exception) {                             // anything else: waiters still see a failure (A8)
+        failed = true
+        message = "loader failed"
+    }
+    let expires = Instant.now() + ttl                    // TTL counts from load completion
+
+    // The result slot is written before the load completes.
+    mutate {                                             // footprint: writes pending.slot   (own lock, A2)
+        pending.slot.value = value
+        pending.slot.failed = failed
+        pending.slot.message = message
+    }                                                    // never parks. Not nested in the bucket block below: they are sequential.
+
+    mutate {                                             // footprint: writes b
+        var i = 0
+        while (i < WAYS) {
+            if (b.ways[i].pending == pending) {            // find our way by pending identity
+                if (failed) {
+                    b.ways[i] = Entry {}                 // nothing cached, way freed, pending cleared
+                } else {
+                    b.ways[i].value = value
+                    b.ways[i].expiresAt = expires
+                    b.ways[i].pending = null              // pending cleared; the entry is now a plain hit
+                }
+                break
+            }
+            i += 1
+        }                                                // a bypass load is in no way: the loop finds nothing, nothing is cached
+    }                                                    // never parks, no nesting
+
+    pending.done.set()                                    // completes the load: extern, no block (R8)
+}

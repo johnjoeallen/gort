@@ -85,6 +85,10 @@ per type field:                 mutability = write-once | mutable
 
 These are what the compiler needs to report a missing or too-weak `sync` across modules without the callee's source. Changing a field from write-once to mutable, a parameter's access from read to write, or a result from fresh to not fresh is a breaking change.
 
+### Aspects
+
+Weaving (D19) happens in the package that declares the advised function. A function that has advice is marked *advised* in its module entry, and its effect and `throws` summaries are those of the woven code, so adding or removing advice is a contract change by the usual rules (widening an effect is breaking). Advice that targets a function in another package is open: it would need that package recompiled, or the call site woven, and either changes the contract hash.
+
 ### Call-graph information
 
 Retained in Tier C, and also, in reduced form, in the contract:

@@ -1,0 +1,14 @@
+package t
+// Only @around may swallow a throw, and only when the result type allows (here i64: a default).
+exception Boom { n: i64 }
+aspect Safe {
+    @around(@t.safe)
+    fn wrap(jp: JoinPoint<i64>): i64 {
+        try { return jp.proceed() } catch (e: Boom) { return -1 }
+    }
+}
+@t.safe fn risky(n: i64): i64 throws Boom { if (n > 0) { throw Boom(1) } return 0 }
+// the wrapper keeps the target's declared throws (the contract callers see), even though this advice swallows Boom
+fn main() {
+    try { println(risky(0)); println(risky(1)) } catch (e: Boom) { println("escaped") }
+}

@@ -1,0 +1,9 @@
+package t
+// @order(n) decides nesting; without it, declaration order. Lower n is outermost.
+aspect A { @order(2) @around(@t.o) fn w<R>(jp: JoinPoint<R>): R { println("A in"); let r = jp.proceed(); println("A out"); return r } }
+aspect B { @order(1) @around(@t.o) fn w<R>(jp: JoinPoint<R>): R { println("B in"); let r = jp.proceed(); println("B out"); return r } }
+aspect C { @around(@t.p) fn w<R>(jp: JoinPoint<R>): R { println("C in"); let r = jp.proceed(); println("C out"); return r } }
+aspect D { @around(@t.p) fn w<R>(jp: JoinPoint<R>): R { println("D in"); let r = jp.proceed(); println("D out"); return r } }
+@t.o fn f(): i64 { return 1 }
+@t.p fn g(): i64 { return 2 }
+fn main() { f(); g() }

@@ -1,0 +1,6 @@
+package t
+// Arguments are lent to advice; advice that only reads them leaves the caller's count alone.
+struct Customer { id: i64 }
+aspect Peek { @before(@t.peek) fn b(jp: JoinPoint<i64>) { println("peek " + jp.name) } }
+@t.peek fn id(c: Ref<Customer>): i64 { return c.id }
+fn main() { let c = new Customer { id: 3 }; println(id(c)); println(id(c)) }

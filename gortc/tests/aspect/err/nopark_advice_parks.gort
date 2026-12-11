@@ -1,0 +1,6 @@
+// error: `f` is marked nopark but may park: it calls `wait`
+package t
+extern parks fn wait()
+aspect A { @around(@t.x) fn wrap<R>(jp: JoinPoint<R>): R { wait(); return jp.proceed() } }
+@t.x fn[nopark] f(): i64 { return 1 }
+fn main() { f() }

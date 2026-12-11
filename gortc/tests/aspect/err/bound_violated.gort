@@ -1,0 +1,6 @@
+// error: `wrap` is bound to Ref<Customer> results
+package t
+struct Customer { id: i64 }
+aspect A { @around(@t.x) fn wrap<R: Ref<Customer>>(jp: JoinPoint<R>): R { return jp.proceed() } }
+@t.x fn count(): i64 { return 1 }
+fn main() { count() }

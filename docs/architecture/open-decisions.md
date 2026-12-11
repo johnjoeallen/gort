@@ -263,3 +263,101 @@ Costs and open points:
 - Summary level, descriptor cache line, hot and cold header split (item 2).
 
 **12. To measure.** Non-atomic against atomic counts on a shared-nothing path; a plain per-access load against a count-and-load (B14, B16); readers dereferencing while another thread assigns `Ref`s (false sharing), with the counts on a separate cache line from the body as a switchable layout; stack against arena placement for short-lived `new` objects; the copy cost of a value with handle fields at depth, and inline nesting against a `Ref` field for the Redis and HTTP structs (B17); fixed `Array<T>` run allocation against a general allocator; the cost of two allocations per array. The extra load of an external control block against a direct address, with no mover (B18). See B16, B17 and B18 in [benchmarks](benchmarks.md).
+
+## D19. Aspects: compile-time weaving
+
+*Direction. First slice built in `gortc/src/weave.rs` (a syntax-tree rewrite before type checking; tests in `gortc/tests/aspect`): annotations, `aspect`, the five advice kinds, `<R>` bound per target by substitution, `@order` among `@around` advice, glob and annotation pointcuts, `--notes`. Not built: real generic targets, `@order` across kinds, out-of-line methods, `@inside`; an `@after` that follows a throwing `@afterReturning` runs twice.* Cross-cutting behaviour is written once as an `aspect` and woven into function and method executions by `gortc`. The spec is section 9a of `gort-design.md`.
+
+```
+aspect Tracing {
+    @around(@http.traced)
+    fn trace<R>(jp: JoinPoint<R>): R throws Exception {
+        let t = Instant.now()
+        let r = jp.proceed()
+        log.info(jp.name + " took " + (Instant.now() - t))
+        return r
+    }
+}
+
+@http.traced fn handle(req: Request): Response throws Exception { ... }
+```
+
+Woven shape (what the compiler emits; a direct call, no indirection):
+
+```
+Response http_handle(Request req) {            // the woven entry point
+    gort_instant t = tracing_trace_before(&jp_handle);
+    Response r = http_handle__orig(req);       // proceed()
+    tracing_trace_after(&jp_handle, t);
+    return r;
+}
+```
+
+- **Weaving, not proxies.** A proxy (decorator struct per interface) covers only interface calls and puts an indirect call on the hot path. Weaving covers plain functions, and an unadvised function is byte-for-byte unchanged.
+- **Pointcuts are fully qualified.** `@around(@http.traced)` names the annotation by its package path, so a pointcut resolves the same way from any file and a bare `@traced` can never match a different package's annotation. Globs are qualified too (`http.*`).
+- **Advice is generic in the result type.** An `@around` advice declares `<R>` and takes `JoinPoint<R>`, returning `R`; it never fixes the intercepted function's return type. The weaver instantiates the advice once per matched target (`R = Response`, `R = i64`, `R = unit` for a function returning nothing), which fits C generation and keeps the woven call direct. A bound (`<R: Ref<Resp>>`) narrows what the advice can match, and a matched target that violates the bound is a compile error at the weave site. `@before`, `@after` and `@afterReturning` return nothing and need no type parameter (`@afterReturning` receives the result as `R`).
+- **Generic targets.** Advice on a generic function is woven per monomorphisation: each instantiation of the target gets its own wrapper, and the advice's `R` is bound from that instantiation's concrete result type (`@http.traced fn first<T>(xs: List<T>): T` woven at `T = i64` gives `R = i64`). Nothing is woven for an instantiation that is never built, so an unused generic target costs nothing. `--notes` lists each woven instantiation separately.
+- **Not a pointcut language.** AspectJ-style expressions are a large design and checking surface. v1 matches by fully qualified annotation or a package/name glob, which is enough for handlers.
+- **Where it runs in the compiler.** After name resolution and typing, before `compute_effects` and `share.rs`, so the effect, `throws`, `sync` and borrow checks all see the woven code. Weaving never bypasses a check.
+- **Effects.** A function's effect is the union of its own and its advice's. Advice that may park is rejected on `fn[nopark]` targets; advice on `cleanup()` must neither park nor throw.
+- **`throws`.** Advice must declare what it throws. `@afterThrowing` observes; only `@around` may swallow, and only if the result type allows.
+- **Borrows.** Arguments are lent to advice under the existing borrow rule. Advice that keeps an argument takes a counted handle or is rejected.
+- **`sync`.** Advice wraps the whole call, outside the target's own `sync` body, so advice never parks under a lock. An `@inside` variant is deferred.
+- **Visibility.** `gortc --notes` lists each woven join point and the advice applied to it (principle 10).
+
+Open: advice on functions in other packages (the `.smod` must mark a function advised, and adding advice changes its contract hash and effect summary: see [modules](modules.md)); advice on `extern` calls; field join points; whether `proceed()` must be called exactly once (a lint is proposed).
+
+## D20. Region types: a one-type arena that is freed whole
+
+*Status: scope syntax, trap on a cross-region store and no strings or arrays in v1 are decided; slices 1 to 3 are built (parser, closed-type and by-value checks, the `region { }` block, the region runtime in `gort_rt0.h`, codegen of holds and uncounted internal fields, the same-region check, tests); a region may hold objects of several region struct types, which the one-type rule did not need; borrowed reads without a hold are built (`elide_region_holds` in `sema.rs`: a never-reassigned, non-escaping local that is a field read of a borrowed parameter or of another such local takes and releases no hold; `bintrees` 70 -> 55 ms). `http-mid` has no use for region structs today: a request allocates one or two struct objects and about 35 arrays and strings, which v1 region structs cannot hold. Prototype: `bench/goose/bintrees_region.c` (hand-written C): `bintrees` 140 ms -> 70 ms with the holds gortc emits today, 40 ms when borrowed reads take no hold (C++ and Rust vector arenas: 40 ms; Goose: 20 ms). Not built in gortc.*
+
+**Problem.** A counted `ref` per node pays a count update on every copy and a release-and-free per node when a structure dies. For a structure that is built, used and dropped as a whole (a tree, a parse result, a request's data) that is most of its cost. D18's per-type chunks cut the allocation; they cannot free a structure in one step, because any node may be held from elsewhere and may have a destructor.
+
+**Idea.** A *region type* is a struct declared `region struct`. Its objects live in a *region*: a set of 64 KB-aligned, payload-only chunks that belong to one region value. Fields that point at the same type are **internal refs and are uncounted**. The region keeps **one count of the holds that are not such fields** (locals, results, parameters kept past a call, fields of other types). The hold that takes the count to 0 frees the region: its chunk list is spliced onto a cache in O(1); nothing walks the nodes. This is safe only because nothing in a region can be reached except through a counted hold or from inside, and nothing is destructed.
+
+**Declaration and use (proposal).**
+```
+region struct Node { l: ref Node?, r: ref Node?, v: i64 }     // fields: scalars and refs to Node only
+fn treeCheck(depth: usize): i64 {
+    region {                                         // makes a region for Node; `new Node` inside (dynamic extent) allocates in it
+        ref Node root = make(depth)                  // a counted hold on the region
+        return check(root)
+    }                                                // scope exit releases the hold; the last hold frees the region
+}
+```
+`make` and `check` are unchanged. The handle type is `ref Node` as now; whether a handle is a region handle is a property of the *type*, fixed at declaration (as sharedness is in D18), so no runtime flag exists.
+
+**Rules the compiler enforces** (all in `sema.rs` / `share.rs`; errors unless stated).
+1. **Closed types.** A region struct has no `cleanup()`, no `WeakRef`, no `String`, `Array` or other handle field, and no field of a `shared`, `sync` or `extern` type. Its fields are scalars, value structs of scalars, and refs to itself. (v1; arrays and strings need destructors, which defeat the O(1) free.)
+2. **One thread.** A region handle is always `ref`: `Ref<Node>` and `shared Node` are errors, a region struct is not used by value (`Node` as a parameter, field, local or array element is an error: write `ref Node`), and the existing plain-ref rule already stops a `ref` going to a spawned closure. `sync` on a region object is accepted and takes no lock, as for any `ref`.
+3. **Internal refs do not escape uncounted.** (A code generation property, not a sema error: reading a field into a local is a counted hold by construction.) A field read yields a counted hold when it is bound to a local, passed as an argument that is kept, returned, captured, or stored anywhere that is not a field of the same region type. The internal form cannot be written as a type. Reading a field to lend it straight on (`check(n.l)`) or to test it takes no hold if the value does not outlive the statement (this is the 70 -> 40 ms difference; it reuses `escapes()` / the borrowed table).
+4. **Stores into a field.** `n.l = x` and `new Node { l: x }` need `x` to be in the same region as `n`. A static type cannot prove it, so the generated store compares the two chunk headers' region pointers (mask the address, load, compare) and traps on a mismatch with a message naming both sites. A later version may copy `x` into the right region instead.
+5. **Conversions.** A region handle does not convert to or from `Ref<T>` / `shared` handles; `Array<Node>` of a region type is not allowed in v1.
+6. **`new` needs a region.** A `new Node` executed with no region scope in its dynamic extent traps (compile-time warning where the call graph shows it). The scope is `region { }`; a function may declare `region fn` to say it needs a caller's region (noted by `--notes`).
+7. **Exceptions.** Holds are released on unwinding like any local; a region survives an exception for as long as a hold does.
+
+**Mechanics.**
+- *Layout:* a chunk is `[16 B header {region*, next}][4095 nodes of the type's size]`, 64 KB-aligned; the handle is the body address; no per-object count, no lock word. A run of n bodies in a chunk is a plain `T[n]` for C.
+- *Hold:* `region_of(h) = ((Chunk*)(h & ~0xFFFF))->region`; a hold is `region->count++`, a release is `if (--region->count == 0) region_free(region)`.
+- *Free:* splice `head..tail` onto a thread-local chunk cache. The leak counter at exit counts live regions, not objects. ASan builds poison freed chunks.
+- *Size:* bodies larger than the chunk are rejected (a region type is small by design); one region per `region { }` scope, growing by chunks.
+- *Codegen:* a new `Share::Region` for handles to region types; `hty` picks the handle type, `retain_fn`/release sites call `region_hold`/`region_release`; field loads/stores of a region struct use the internal form; `compute_needh` is unaffected (no locks).
+
+**Costs and limits.** A single stray hold keeps a whole region alive (retention, not unsafety). Nothing is reclaimed inside a live region, so a region type that is mutated for a long time (an LRU list, a map with deletes) grows until the region dies: use a counted `ref` for those. The compiler cannot detect growth; a debug build may warn past a size.
+
+**Alternatives considered.**
+- *Keep per-object counts and add an arena sum.* The sum reaches 0 only after the cascade has visited every node, so it saves only the per-node free. Rejected for the bulk path (the outside-holds count is the same information once internal edges are excluded, and cheaper to keep).
+- *Scope-only regions with no count* (the compiler proves no handle escapes). Smaller runtime, but needs region-polymorphic functions and rejects any structure that is returned; the count makes escape safe instead of illegal.
+- *Joining regions on a store from another region.* O(chunks) to relink; deferred.
+
+**Decided.** The ambient `region { }` block is the scope syntax for v1 (`new Node in r` is deferred). A store across regions traps (copying is deferred). No strings, arrays or other handles in a region struct in v1.
+
+**Open.** Whether `region fn` is needed or the dynamic rule is enough; arrays and strings inside a region (needs per-region destructor lists, which gives up the O(1) free for those types); weak refs from outside (a hold on the region).
+
+**Plan.**
+| Slice | Work | Estimate |
+|---|---|---|
+| 1 | `region struct` and the `region { }` block in the parser and AST; `Share::Region`; the closed-type check (rule 1) | 1 day |
+| 2 | Rules 2, 3, 5: sharedness, internal-ref escape, conversions, using `escapes()` and the borrowed table; diagnostics | 2 days |
+| 3 | Runtime (region, chunks, cache) and codegen (holds, internal stores, the same-region check, scope exit, leak check) | 3 days |
+| 4 | Tests (`tests/ok`, `tests/err`, ASan), `bintrees` and `http-mid` request-data benchmarks, docs | 1-2 days |

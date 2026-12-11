@@ -1,0 +1,8 @@
+before good
+returned 5
+after good
+5
+before bad
+threw bad
+after bad
+caught

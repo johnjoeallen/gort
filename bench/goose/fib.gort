@@ -1,0 +1,12 @@
+package bench
+// naive recursive fibonacci, as in Goose's bench/bddicken/fibonacci. n comes from the command line (--n=42) so the C compiler cannot fold the call.
+struct Config { n: i32 = 42 }
+fn fib(n: i32): i32 {
+    if (n < 2) { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+fn main(cfg: Config) {
+    let t0 = Instant.now()
+    println(fib(cfg.n))
+    println("ms " + str((Instant.now() - t0) / 1000000))
+}

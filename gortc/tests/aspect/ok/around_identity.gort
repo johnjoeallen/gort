@@ -1,0 +1,14 @@
+package t
+// The handle the original returns is the handle the caller gets: same object, count unchanged by the wrapper.
+struct Customer { id: i64 }
+aspect Pass {
+    @around(@t.pass)
+    fn wrap<R>(jp: JoinPoint<R>): R { return jp.proceed() }
+}
+@t.pass fn lookup(c: Ref<Customer>): Ref<Customer> { return c }
+fn main() {
+    let a = new Customer { id: 1 }
+    let b = lookup(a)
+    sync (writes b) { b.id = 2 }
+    sync (reads a) { println(a.id) }
+}

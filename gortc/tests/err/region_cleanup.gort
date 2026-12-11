@@ -1,0 +1,7 @@
+// error: cannot have cleanup(): freeing a region runs no destructors
+package t
+region struct Rec {
+    n: i64
+    fn cleanup() { }
+}
+fn main() { }

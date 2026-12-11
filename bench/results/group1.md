@@ -121,3 +121,21 @@ arena vs malloc, depth 4: 393 vs 489 B/task with no state (+25%), spawn 9 vs 20 
 - Recursion with parking calls needs one heap frame per call (shown only as depth chains, not unbounded recursion).
 - Blocking C/FFI calls run on the worker's native stack and block the worker; a blocking pool is still needed.
 - Frame working set (128-384 B) fits cache at 100k tasks, which flatters switch cost relative to the fiber numbers.
+
+## Go added (goroutines; `go/fibers/main.go`, Go 1.24.4, GOMAXPROCS=1, `taskset -c 0`)
+Idle footprint (100k goroutines parked on a channel, RSS delta / n; the goroutine's stack is 2 KB, `StackInuse` 2.05 KB):
+
+| Unit | Idle state held | Resident bytes / unit |
+|---|---|---|
+| Go goroutine | 0 B | 2,694 |
+| Go goroutine | 1 KB | 3,727 |
+| Go goroutine | 4 KB | 6,867 |
+| Go goroutine | 16 KB | 19,270 |
+
+Create ~750-1,200 ns/goroutine (0 B-1 KB state), teardown ~200 ns. Yield (`runtime.Gosched`, every goroutine yielding in turn):
+**76 ns at 1k goroutines, 121-126 ns at 100k** (three runs each).
+
+Against the others (same machine): footprint at 4 KB state is Tokio 4,491 B, Gort pooled fiber 8,209 B, Go 6,867 B, Java ~4,848 B (heap) / 10,401 B (RSS).
+Gort wins on switching (13 ns cache-resident, 35-39 ns at 100k vs Go 76 / ~123 ns, Tokio ~33 ns, Java 530-670 ns) and on creation (pooled ~550 ns). It does NOT win on idle footprint:
+Go's 2 KB growable stack beats Gort's 4 KB page floor for small state (2.7 KB vs 4.1 KB at 0-1 KB) and Tokio beats both. The gap closes at 4 KB of state.
+Caveats: `Gosched` goes through the Go scheduler's global queue, so it is a yield plus requeue rather than a bare switch (as Java's number includes its unpark pass); one machine, single runs for create/teardown.
