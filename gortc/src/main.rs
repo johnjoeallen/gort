@@ -3,7 +3,7 @@ use std::process::{Command, ExitCode};
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: gortc <check|emit|build|run> [options] FILE.gort...\n\n  check           type-check only; no `main` needed\n  emit            print the generated C\n  build -o OUT    compile to an executable (needs cc)\n  run             build and run\n\noptions:\n  --instances     list the generic instances of the program\n  --effects       list the functions that may park\n  --owns          list the fields that could be declared `owns`\n  --infer-owns    treat every field that could be `owns` as owned\n  --notes         say which `new` objects are counted and why\n  --sanitize      build with ASan and UBSan\n  --atomic-refs   give every `ref` object the shared layout (atomic counts and a lock), to measure a program both ways\n  --keep-c        keep the generated C next to the output\n  --link FILE.c   also compile and link a C file (the runtime's side of `extern` declarations)"
+        "usage: gortc <check|emit|build|run> [options] FILE.gort...\n\n  check           type-check only; no `main` needed\n  emit            print the generated C\n  build -o OUT    compile to an executable (needs cc)\n  run             build and run\n\noptions:\n  --instances     list the generic instances of the program\n  --effects       list the functions that may park\n  --owns          list the fields that could be declared `owns`\n  --infer-owns    treat every field that could be `owns` as owned\n  --notes         say which `new` objects are counted and why\n  --sanitize      build with ASan and UBSan (implies --leak-check)\n  --leak-check    count live objects and fail with exit 70 if any is left at exit (off by default)\n  --atomic-refs   give every `ref` object the shared layout (atomic counts and a lock), to measure a program both ways\n  --keep-c        keep the generated C next to the output\n  --link FILE.c   also compile and link a C file (the runtime's side of `extern` declarations)"
     );
     ExitCode::from(2)
 }
@@ -14,6 +14,7 @@ fn main() -> ExitCode {
     let mut files: Vec<String> = Vec::new();
     let mut out: Option<PathBuf> = None;
     let (mut notes, mut sanitize, mut keep_c, mut instances, mut effects) = (false, false, false, false, false);
+    let mut leak_check = false;
     let mut rest_args: Vec<String> = Vec::new();
     let mut links: Vec<String> = Vec::new();
     let mut after_dd = false;
@@ -31,6 +32,7 @@ fn main() -> ExitCode {
             "--owns" => gortc::share::INFER_OWNS.store(1, std::sync::atomic::Ordering::Relaxed),
             "--infer-owns" => gortc::share::INFER_OWNS.store(2, std::sync::atomic::Ordering::Relaxed),
             "--sanitize" => sanitize = true,
+            "--leak-check" => leak_check = true,
             "--keep-c" => keep_c = true,
             "--atomic-refs" => gortc::codegen::ATOMIC_REFS.store(true, std::sync::atomic::Ordering::Relaxed),
             "--link" => links.extend(args.next()),
@@ -96,6 +98,9 @@ fn main() -> ExitCode {
     let opt = std::env::var("GORTC_OPT").unwrap_or_else(|_| "-O1".into());   // e.g. GORTC_OPT=-O2 for a benchmark
     cc.arg(&opt);
     cc.args(["-std=gnu11", "-g", "-fwrapv", "-Wall", "-Wno-unused-function", "-Wno-unused-variable", "-Wno-unused-but-set-variable"]);
+    if sanitize || leak_check {
+        cc.arg("-DGORT_LEAKCHECK");   // count live objects and fail (exit 70) if any is left at exit
+    }
     if sanitize {
         cc.arg("-fsanitize=address,undefined");
     }

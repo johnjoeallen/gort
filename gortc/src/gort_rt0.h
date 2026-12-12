@@ -23,7 +23,6 @@ typedef struct { size_t strong; uint32_t weak; uint32_t lock; } gort_ctl;   /* `
 #define GORT_CTL(p) (((gort_ctl *)(p)) - 1)
 
 /* live heap objects (counted objects, heap strings, arrays); main() checks that it is zero at exit */
-static size_t gort_live = 0;
 
 static void gort_trap(const char *msg) __attribute__((noreturn));
 static void gort_trap(const char *msg) {
@@ -31,8 +30,11 @@ static void gort_trap(const char *msg) {
     fprintf(stderr, "gort: runtime error: %s\n", msg);
     exit(101);
 }
-/* live objects (counted objects, strings, arrays) are counted per thread, so no cache line is shared between workers; the leak check at exit adds
- * the counters up (and the shared atomic `gort_live`, which nothing increments any more) */
+/* Leak check (opt-in): with -DGORT_LEAKCHECK (gortc --leak-check, and every --sanitize build) live objects (counted objects, strings,
+ * arrays) are counted per thread, so no cache line is shared between workers, and the check at exit adds the counters up. Without it
+ * the counting compiles away, as in any release runtime. */
+#ifdef GORT_LEAKCHECK
+static size_t gort_live = 0;   /* unused now: kept so the exit check below has one place to add */
 typedef struct gort_tlc { long n; struct gort_tlc *next; } gort_tlc;
 static gort_tlc *gort_tlc_head;
 static __thread gort_tlc *gort_tlc_me;
@@ -53,6 +55,10 @@ static size_t gort_live_total(void) {
     for (gort_tlc *c = __atomic_load_n(&gort_tlc_head, __ATOMIC_ACQUIRE); c; c = c->next) t += __atomic_load_n(&c->n, __ATOMIC_RELAXED);
     return (size_t)t;
 }
+#else
+#define gort_tlc_add(d) ((void)0)
+static size_t gort_live_total(void) { return 0; }
+#endif
 #define GORT_NZ(b) ((b) ? 0 : (gort_trap("division by zero"), 0))
 
 static inline size_t gort_chk(size_t i, size_t len) {
