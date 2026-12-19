@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="assets/logo-mark-light.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -51,7 +51,7 @@
       
     
     
-    <script>__md_scope=new URL(".",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL(".",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -611,6 +611,33 @@
   
   
     <li class="md-nav__item">
+      <a href="manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language manual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="sharing/" class="md-nav__link">
         
   
@@ -651,10 +678,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
         
           
-          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
             
   
   
@@ -672,8 +699,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -802,6 +829,34 @@
   
   
     <li class="md-nav__item">
+      <a href="architecture/ffi-memory-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FFI memory model (plan)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="architecture/benchmarks/" class="md-nav__link">
         
   
@@ -830,6 +885,34 @@
   
   
     <li class="md-nav__item">
+      <a href="architecture/contention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contention budget
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="architecture/open-decisions/" class="md-nav__link">
         
   
@@ -838,6 +921,34 @@
     
   
     Open decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="architecture/compiler/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The compiler
   
 
     
@@ -1042,11 +1153,11 @@
 
 <h1 id="gort">Gort<a class="headerlink" href="#gort" title="Permanent link">&para;</a></h1>
 <p><strong>A small compiled language for network servers: C++-style value types, Go-style embedding, reference counting built into the language, and no garbage collector.</strong></p>
-<p>Gort is a design for a small, statically typed language for network servers and services. Types are plain values, as in C++: a struct is stored inline and copied by value. Reuse is by composition, as in Go: a struct embeds other structs with <code>with</code> (their fields and functions are promoted) and satisfies interfaces with <code>:</code>, with no class inheritance. Sharing is explicit and counted: <code>Ref&lt;T&gt;</code>, <code>Array&lt;T&gt;</code> and <code>String</code> are language elements with built-in reference counts, so there is no tracing garbage collector and cleanup is deterministic. Concurrency is plain blocking-style code on virtual threads, and the compiler checks that shared mutable state is only touched under <code>sync</code> or <code>mutate</code>. It compiles to C. Nothing is implemented yet.</p>
+<p>Gort is a design for a small, statically typed language for network servers and services. Types are plain values, as in C++: a struct is stored inline and copied by value. Reuse is by composition, as in Go: a struct embeds other structs with <code>with</code> (their fields and functions are promoted) and satisfies interfaces with <code>:</code>, with no class inheritance. Sharing is explicit and counted: <code>Ref&lt;T&gt;</code>, <code>Array&lt;T&gt;</code> and <code>String</code> are language elements with built-in reference counts, so there is no tracing garbage collector and cleanup is deterministic. Concurrency is plain blocking-style code on virtual threads, and the compiler checks that shared mutable state is only touched inside a <code>sync</code> block. It compiles to C. Nothing is implemented yet.</p>
 <p><em>Gort is also a small town in County Galway, in the west of Ireland. The name comes from the Irish word for a field.</em></p>
 <div class="admonition note">
 <p class="admonition-title">Status</p>
-<p>Exploratory. There is no compiler yet. The <code>.gort</code> files in the repository are Gort as it would be written, and the C beside them is what a compiler would emit, written by hand and kept honest by tests and benchmarks.</p>
+<p>Exploratory. The compiler has only started: <code>gortc/</code> compiles a small subset (the memory model, no parking yet). The <code>.gort</code> files in the repository are Gort as it would be written, and the C beside them is what a compiler would emit, written by hand and kept honest by tests and benchmarks.</p>
 </div>
 <h2 id="what-this-site-is">What this site is<a class="headerlink" href="#what-this-site-is" title="Permanent link">&para;</a></h2>
 <p>A record of how the design got where it is: what was measured, what was decided and why, and what turned out to be wrong. Each step started as a question and ended as a number or a rule.</p>
@@ -1056,7 +1167,7 @@
 <ol>
 <li>Plain values carry no reference-count header; a <code>Ref&lt;T&gt;</code> is a counted handle to an object made by <code>new</code>, and <code>WeakRef&lt;T&gt;</code> breaks cycles.</li>
 <li>Lifetimes are inferred, not written.</li>
-<li>Shared state is accessed through <code>sync</code> (read) and <code>mutate</code> (write) blocks; entering one may park the virtual thread.</li>
+<li>Shared state is accessed through <code>sync</code> blocks that list each object under <code>reads</code> or <code>writes</code>; entering one may park the virtual thread.</li>
 <li>Nothing is hidden except virtual threads and parking: no implicit buffering, batching or retry.</li>
 <li>Every unbounded input has a declared limit, enforced before the data is held.</li>
 <li>Errors are exceptions declared with <code>throws</code>; cleanup never parks and never throws.</li>
@@ -1120,7 +1231,7 @@
       <script id="__config" type="application/json">{"annotate": null, "base": ".", "features": ["navigation.sections", "navigation.top", "content.code.copy", "toc.follow"], "search": "assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
     
     
-      <script src="assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

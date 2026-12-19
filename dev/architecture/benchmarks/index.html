@@ -13,17 +13,17 @@
         <link rel="canonical" href="https://johnjoeallen.github.io/gort/dev/architecture/benchmarks/">
       
       
-        <link rel="prev" href="../dispatch-and-ffi/">
+        <link rel="prev" href="../ffi-memory-model/">
       
       
-        <link rel="next" href="../open-decisions/">
+        <link rel="next" href="../contention/">
       
       
         
       
       
       <link rel="icon" href="../../assets/logo-mark-light.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -53,7 +53,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -544,6 +544,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language manual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../sharing/" class="md-nav__link">
         
   
@@ -586,10 +613,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
         
           
-          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
             
   
   
@@ -607,8 +634,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_4">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -717,6 +744,34 @@
     
   
     Dispatch and external code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ffi-memory-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FFI memory model (plan)
   
 
     
@@ -878,6 +933,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../contention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contention budget
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../open-decisions/" class="md-nav__link">
         
   
@@ -886,6 +969,34 @@
     
   
     Open decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../compiler/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The compiler
   
 
     
@@ -1233,7 +1344,7 @@
 <tr>
 <td>B12</td>
 <td>Mixed realistic service</td>
-<td>Parse, route, query, render, with a shared cache (<code>sync</code>/<code>mutate</code>)</td>
+<td>Parse, route, query, render, with a shared cache (<code>sync</code>)</td>
 <td>The end-to-end result everything else supports. <strong>First run done for D15</strong> (<a href="https://github.com/johnjoeallen/gort/blob/main/bench/results/mixed.md"><code>mixed.md</code></a>): parse, authenticate, locked cache lookup, simulated database wait, growable-buffer render, on the C runtime; the handle build is within noise of a raw pointer in work per request, throughput and latency (worst case +2.1% for reload-at-every-access). In-process requests, simulated database, hand-written C: not yet the full B12.</td>
 </tr>
 <tr>
@@ -1256,9 +1367,9 @@
 </tr>
 <tr>
 <td>B18</td>
-<td>External control block, no mover (D18)</td>
-<td>Every counted object has its control block in a never-moving slab with an absolute pointer to a bare body in a type chunk, against a combined unit and against a per-chunk side table of counts: allocation, dereference (sequential, random, pointer chase), count traffic, memory kept with a lingering <code>WeakRef</code>, and the allocation cost of a body plus a control block</td>
-<td>Decides whether B (external control block) stands, or C or A replace it. Not run.</td>
+<td>Control block placement, no mover (D18)</td>
+<td>Control section ahead of the body section in the chunk (D, working decision) against an external control block in a never-moving slab (B) and a separate parallel control chunk (C): allocation, dereference (sequential, random, pointer chase), count traffic including the index arithmetic, memory kept by lingering <code>WeakRef</code>s that pin slots (no per-slot generation), and the cost of the lock word out of line</td>
+<td>Decides whether D stands, or B or C replaces it, for Gort structs only: arrays and <code>extern</code> objects passed to C keep an external control block and no header before their data (<a href="../../sharing/#syntax">sharing</a>). Not run.</td>
 </tr>
 </tbody>
 </table>
@@ -1345,7 +1456,7 @@
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "toc.follow"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

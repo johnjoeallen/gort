@@ -1,0 +1,1777 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A small compiled language for network servers: C++-style value types, Go-style embedding, reference counting built into the language, and no garbage collector. Designed one measured step at a time">
+      
+      
+      
+        <link rel="canonical" href="https://johnjoeallen.github.io/gort/dev/architecture/compiler/">
+      
+      
+        <link rel="prev" href="../open-decisions/">
+      
+      
+        <link rel="next" href="../changes/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/logo-mark-light.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>The compiler - Gort</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#the-compiler-where-it-stands" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Gort" class="md-header__button md-logo" aria-label="Gort" data-md-component="logo">
+      
+  <img src="../../assets/logo-mark-dark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Gort
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              The compiler
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/johnjoeallen/gort" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    johnjoeallen/gort
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Gort" class="md-nav__button md-logo" aria-label="Gort" data-md-component="logo">
+      
+  <img src="../../assets/logo-mark-dark.svg" alt="logo">
+
+    </a>
+    Gort
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/johnjoeallen/gort" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    johnjoeallen/gort
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The journey
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    The journey
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../journey/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The journey
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../journey/01-why/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Why Gort
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../journey/02-foundations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Measuring the foundations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../journey/03-http/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. An HTTP server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../journey/04-comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Measured Against Go, Java and Rust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../journey/05-mini-redis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. mini-redis
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../journey/06-locks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Locks that park
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language manual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sharing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sharing and access checking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture: compilation, suspension and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../suspension/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Suspension and continuations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compiled modules and linking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dispatch-and-ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dispatch and external code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ffi-memory-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FFI memory model (plan)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation plan
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contention budget
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../open-decisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Open decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The compiler
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The compiler
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#choices-made" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choices made
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#slice-0-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Slice 0 (done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#slice-1-step-1-enums-and-switch-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Slice 1, step 1: enums and switch (done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#target-gorthttp-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Target: gort/http/ (first)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#exceptions-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exceptions (done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#optionals-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Optionals (done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ref-shared-and-extern-kinds-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ref, shared and extern kinds (done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#samples-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Samples (state)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#packages-extern-and-slices-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Packages, extern and slices (done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#time-and-libraries-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Time and libraries (done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#generics-done-for-structs-and-enums" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Generics (done for structs and enums)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#next" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#aspect-weaving-d19-first-slice-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Aspect weaving (D19, first slice done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#planned-ffi-memory-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Planned: FFI memory model
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changes and contradictions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../open-questions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Open questions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../repo-map/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Repository map
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#choices-made" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choices made
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#slice-0-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Slice 0 (done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#slice-1-step-1-enums-and-switch-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Slice 1, step 1: enums and switch (done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#target-gorthttp-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Target: gort/http/ (first)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#exceptions-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exceptions (done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#optionals-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Optionals (done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ref-shared-and-extern-kinds-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ref, shared and extern kinds (done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#samples-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Samples (state)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#packages-extern-and-slices-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Packages, extern and slices (done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#time-and-libraries-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Time and libraries (done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#generics-done-for-structs-and-enums" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Generics (done for structs and enums)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#next" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#aspect-weaving-d19-first-slice-done" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Aspect weaving (D19, first slice done)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#planned-ffi-memory-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Planned: FFI memory model
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="the-compiler-where-it-stands">The compiler: where it stands<a class="headerlink" href="#the-compiler-where-it-stands" title="Permanent link">&para;</a></h1>
+<p><em>Status: slices 0, 1 and 3 largely implemented in <code>gortc/</code> (Rust): the memory model, enums, exceptions, optionals, generics for structs and enums, packages and <code>extern</code>, <code>sync</code>, and aspect weaving. Not built: interfaces and embedding, resumable frames (slice 2), modules (slice 4), generic functions. Sections below say which items are done.</em></p>
+<h2 id="choices-made">Choices made<a class="headerlink" href="#choices-made" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Language:</strong> Rust. The compiler is not self-hosted.</li>
+<li><strong>Backend:</strong> C, as in <a href="../">index</a>. <code>gortc</code> writes one C file and calls <code>cc</code>.</li>
+<li><strong>Order:</strong> the memory model first, then parking. Slice 0 has no may-park effect and no frames.</li>
+</ul>
+<h2 id="slice-0-done">Slice 0 (done)<a class="headerlink" href="#slice-0-done" title="Permanent link">&para;</a></h2>
+<p>A subset front end and a C emitter, tested under ASan and UBSan. Subset and rules: <code>gortc/README.md</code>. It exercises these
+D18 decisions on generated code:</p>
+<table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>What the compiler does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Struct values, copied by field, handle fields take counts (item 1)</td>
+<td>generated <code>copy</code> and <code>drop</code> per struct</td>
+</tr>
+<tr>
+<td>Counted or scope-owned <code>new</code>, decided per site (item 5)</td>
+<td><code>--notes</code> reports the choice and the line that forced it</td>
+</tr>
+<tr>
+<td>No copy of a value with <code>cleanup()</code></td>
+<td>rejected at compile time</td>
+</tr>
+<tr>
+<td>Arrays: scalar elements, control block apart from the run (item 3)</td>
+<td><code>Array&lt;scalar&gt;</code>, fixed length, bounds-checked</td>
+</tr>
+<tr>
+<td>Strings: immutable, counted, literals permanent (item 4)</td>
+<td><code>gort_str</code></td>
+</tr>
+<tr>
+<td>Control block placement (item 11, B18)</td>
+<td>hidden behind five macros and functions in <code>gort_rt0.h</code></td>
+</tr>
+</tbody>
+</table>
+<p>Conventions slice 0 settled where the notes were silent:</p>
+<ul>
+<li>An untyped integer literal is <code>i64</code> (or takes the type of the operand beside it), a float literal <code>f64</code>.</li>
+<li>A call copies each argument; the temporary that held it lives to the end of the statement. Moving out of a temporary
+  happens only when the value is stored (<code>let</code>, assignment, field, <code>return</code>). Moving the last use of a local is an
+  optimisation not yet made, so cleanup timing does not depend on it.</li>
+<li><code>let x = new T {..}</code> gives <code>x</code> the type "object of T" until a use decides: a conversion to <code>Ref&lt;T&gt;</code> makes it counted; a
+  field access, a method call or a copy out as a value does not.</li>
+<li>A <code>var</code>-bound <code>new</code> cannot be reassigned. Write <code>Ref&lt;T&gt; x = new T {..}</code> when the variable must change.</li>
+</ul>
+<h2 id="slice-1-step-1-enums-and-switch-done">Slice 1, step 1: enums and <code>switch</code> (done)<a class="headerlink" href="#slice-1-step-1-enums-and-switch-done" title="Permanent link">&para;</a></h2>
+<p>An enum is lowered to a struct whose field 0 is an <code>i32</code> tag, followed by every variant's payload fields. Copy, drop,
+methods, <code>static fn</code> and out-of-line <code>fn T::name</code> then work with no change in codegen. <code>Enum.Variant(args)</code> builds the
+value; <code>switch</code> becomes a copy of the subject and an if-chain on the tag (or on the integer). Arms take one or more
+variant names, <code>default</code>, or integer and character literals. Bindings (<code>Rect(w, h)</code>) are immutable copies of the payload.
+A <code>switch</code> over an enum must cover every variant or have a <code>default</code>; over an integer it needs a <code>default</code>.</p>
+<p>Not yet: handle-typed payloads (the other variants' fields would have to be zero-initialised handles), in-place bindings on
+a mutable subject (the note in <code>gort/http/body.gort</code>), a union layout that overlaps the payloads, and <code>switch</code> as an expression.</p>
+<h2 id="target-gorthttp-first">Target: <code>gort/http/</code> (first)<a class="headerlink" href="#target-gorthttp-first" title="Permanent link">&para;</a></h2>
+<p><code>http</code> is the first sample the compiler must build whole. Needs, from reading the ten files (done = in <code>gortc/</code> now):</p>
+<table>
+<thead>
+<tr>
+<th>Need</th>
+<th>Where</th>
+<th>State</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>enums, <code>switch</code>, positional and struct payloads</td>
+<td>types, body, route</td>
+<td>done (scalar and scalar-struct payloads)</td>
+</tr>
+<tr>
+<td><code>exception</code>, <code>throws</code>, <code>throw</code>, <code>try</code>/<code>catch</code></td>
+<td>types, reader, body, route</td>
+<td>done (status returns; <code>Exception</code> catch-all; no rethrow of a caught value yet)</td>
+</tr>
+<tr>
+<td>optional types <code>T?</code>, <code>null</code></td>
+<td>batching, pipeline, reader</td>
+<td>done, with checked unwrap in place of flow narrowing</td>
+</tr>
+<tr>
+<td><code>import runtime</code> across folders, <code>extern fn</code>, <code>extern struct</code>, <code>extern impl</code>, <code>extern let</code></td>
+<td>all</td>
+<td>parsed and checked; <code>extern impl Array&lt;u8&gt;</code>, varargs and generic externs to do</td>
+</tr>
+<tr>
+<td>unit literals (<code>16.kb</code>, <code>2.s</code>, <code>50us</code>), <code>Duration</code>, <code>Instant</code></td>
+<td>config, batching</td>
+<td>done (built-in time types, signed nanoseconds)</td>
+</tr>
+<tr>
+<td>top-level <code>let</code></td>
+<td>store, server</td>
+<td>done (initialised before <code>main</code> in declaration order, dropped at exit; immutable)</td>
+</tr>
+<tr>
+<td>generics: <code>Ring&lt;T&gt;</code>, <code>Task&lt;T&gt;</code>, <code>Mailbox&lt;T&gt;</code> (explicit arguments)</td>
+<td>pipeline, runtime</td>
+<td>done (structs and enums, by monomorphisation); inference from arguments, fields or the expected type done; <code>Map&lt;K,V&gt;</code> is not defined anywhere yet</td>
+</tr>
+<tr>
+<td>arrays of optionals and plain values, <code>T?[](n)</code>, <code>u8[N]</code></td>
+<td>ring, runtime</td>
+<td>done</td>
+</tr>
+<tr>
+<td>varargs <code>T...</code></td>
+<td>leaves</td>
+<td>done (the extra arguments become an array)</td>
+</tr>
+<tr>
+<td><code>T?&amp;</code> (borrowed), <code>Range</code></td>
+<td>leaves</td>
+<td><code>&amp;</code> parsed as the plain type. <code>Range { lo, hi }</code> is a prelude struct; <code>a..b</code> and <code>Range(a, b)</code> build one. <code>Array</code> is a language element: <code>length</code> is the elements in use and <code>capacity()</code> the elements allocated; indexing and slicing are checked against the capacity</td>
+</tr>
+<tr>
+<td><code>Array&lt;T&gt;()</code>, <code>grow()</code>, <code>moveWithin</code>, <code>[a, b]</code></td>
+<td>reader, server</td>
+<td>done: <code>Array&lt;T&gt;()</code> starts empty (length 0, capacity 0); <code>grow()</code> goes to 256 and then doubles (trap if shared or viewed); <code>append(x)</code> and <code>append(array)</code> add numbers after the used length; <code>moveWithin(range, to)</code> is a memmove; <code>[..]</code> literals take any value element, including structs holding Strings; <code>new T[n]</code> still needs a zero</td>
+</tr>
+<tr>
+<td><code>json.parse&lt;T&gt;(bytes[, limits])</code></td>
+<td>server</td>
+<td>done as a built-in generic, like serde: the compiler writes a decoder per struct T (ints with range checks, bool, f64, String, optionals, nested structs; unknown keys skipped; missing, duplicate, over-deep or over-long input throws the prelude's <code>JsonError</code>). <code>JsonLimits { maxDepth, maxStringBytes }</code> is in the prelude. <code>json.stream&lt;T&gt;</code>, arrays and enums to do; <code>User</code> and <code>Row</code> are not defined in <code>gort/</code></td>
+</tr>
+<tr>
+<td><code>var x: T?</code>, <code>fn[yield]</code>, <code>while (c) stmt</code></td>
+<td>server, reader</td>
+<td>done (<code>var x: T?</code> starts as null; the <code>[yield]</code> attribute is parsed and ignored until slice 2)</td>
+</tr>
+<tr>
+<td><code>fn[nopark]</code>, may-park effect</td>
+<td>server, runtime</td>
+<td>done: <code>compute_effects</code> infers <code>may_park</code> per function (an <code>extern ... parks fn</code>, a call through a plain function value, or a call to a function that may park; a fixpoint over the call graph). <code>fn[nopark]</code> and <code>cleanup()</code> are checked against it. <code>--effects</code> lists the parking functions. The effect is part of a function type: <code>fn[nopark](A): R</code> is a value that never parks, so calling it is not a park (a plain <code>fn(A): R</code> is assumed to park). A <code>fn[nopark]</code> value goes where a plain function is wanted; the other way is allowed only for a named function or a lambda, which is then checked not to park (an arbitrary plain value is an error). Not yet: frames, <code>[yield]</code> slice checks</td>
+</tr>
+<tr>
+<td><code>scope { }</code>, <code>sync (writes x) { }</code>, <code>sync (reads x) { }</code></td>
+<td>store, server</td>
+<td><code>sync</code> blocks are real: the body holds a reader-writer lock in the object header (<code>gort_ctl.lock</code>: writer bit, queued bit, reader count). A busy lock is spun on briefly, then the acquirer joins a FIFO queue (a hashed table of buckets). Release wakes the head of the queue (a writer alone, or the run of readers at the head), and the woken waiter takes the lock itself when it runs, keeping its place if a newcomer got there first; a lock is never owned by a waiter that is not running. A vthread that holds no lock PARKS on the wait (<code>rt/posix.c</code>: an inbox and an eventfd let another worker wake it); a wait made while the thread already holds a lock, or off a worker, blocks the OS thread instead, with a trap after 5 s. A function that enters a <code>sync</code> block is marked may-park (<code>fn[nopark]</code> and <code>cleanup()</code> reject it), but a <code>sync</code> body may still call such a function, since a nested wait never parks; released on return, break, continue and throw. Checked: the body may not park (effect pass), a <code>sync</code> body may not write through its object (direct assignments, array growth, and calls whose parameter or <code>self</code> is written, by a fixpoint summary), the lock is re-entrant within a call tree: a thread-local stack of the locks it holds says what each block did, so a nested block on an object already held takes nothing and releases nothing, and only the outermost block releases it (a <code>writes</code> entry inside a block that holds the object under <code>reads</code> upgrades in place and drops back to a read when it ends; two threads that both upgrade the same object, or lock two objects in opposite orders, are caught by the wait timeout). R1 and R2 are checked by <code>gortc/src/share.rs</code>: touching a mutable field through a <code>Ref</code> that is not provably local needs a block (a field is mutable if anything writes it; an object is local until its handle escapes, and <code>spawn</code> captures it; a <code>Ref</code> parameter is the caller's to cover, by a per-parameter summary iterated to a fixpoint; a block covers any access whose path passes through the reference it names). <code>fresh</code> results are inferred (a function is fresh if every <code>return</code> gives back a <code>new</code> object that has not escaped, or a fresh call's result; for an array, a new array, an unshared local array, an extern result, or a parameter's array or a view of it, which is then as local as the arguments are; a fresh result is local in the caller until it escapes). <code>sync (reads a, b; writes c) { }</code> is the only block form: it locks every object it names together in one canonical order (today by address; the design is ascending lock id, an id in each shared control block that never changes, see the design spec 7.1), so the order they are written in cannot cause a deadlock, and each object has its own mode (a clause is <code>reads</code> or <code>writes</code> and a comma list, <code>;</code> ends a clause; the same object under both is an error; an object under reads may not be written through). A <code>sync</code> on a variable the body never assigns takes no count of its own (the variable keeps the object alive); an uncontended block costs about 7 ns. An <code>Array&lt;T&gt;</code> is an object of its own: it has a lock header like a struct (a view locks the array it looks into), <code>sync (writes xs)</code> / <code>sync (reads xs)</code> take it, and a block on the object that holds the array does not cover the array. Reaching an array that other code can reach (a field of a <code>Ref</code>, a global, or a handle copied out of one: <code>let xs = g.xs</code>) and that something changes in place needs a block naming that array. An array field reached through the function's own receiver or parameter (<code>self.xs</code>) is recorded in the function's summary as a field path (<code>xs</code>, or <code>b.xs</code> for <code>a.b.xs</code>), and each caller must hold a block on that array (<code>sync (writes a.b.xs)</code>); a block on the holder does not stand in for it, so all accesses to one array take the same lock; one reached through an array element is the function's own to lock. Not yet: the shared and unshared layouts (the lock is always taken); lock order across separate nested blocks is not enforced (the wait timeout traps a deadlock); a queued waiter can be passed by newcomers that find the lock free, but only for about 1 ms (after that it sets a priority bit and newcomers queue behind it); a block nested inside a block on a different object in the same function is a warning that names the grouped form to use. <code>scope</code> still runs in place</td>
+</tr>
+<tr>
+<td>enum payloads of any type</td>
+<td>body, route</td>
+<td>done: String, Array, Ref, structs, optionals. The other variants' payloads are zero; <code>drop</code> and <code>copy</code> switch on the tag so only the live variant is released or retained</td>
+</tr>
+<tr>
+<td>lending a value to a <code>Ref&lt;T&gt;</code> parameter</td>
+<td>reader, route, server</td>
+<td>done as a borrow. A plain struct or enum value (a <code>var</code> local, a field, a temporary) given to a <code>Ref&lt;T&gt;</code> parameter is lent by address, no count moves, and the callee's changes show in the caller. It is allowed only when that parameter <em>borrows</em>: the function only reads through it, compares it, or passes it to another borrowing parameter. A function that stores, returns or throws the handle, or is used as a function value, cannot take a lent value: the error names the parameter. A borrowing parameter is not released by the callee. Through a function value the value is copied into a new counted object instead. A value is lent only from a <em>stable</em> place: inline in a local, or inside an object that a local or temporary keeps alive. A place reached through a handle read from a field, element or global (<code>h.child.pos</code>) is lent too, but the caller first takes its own count on that handle (a <code>Ref&lt;Child&gt;</code> temporary held to the end of the statement), so a callee that replaces <code>h.child</code> cannot free what the lent address points into. A <code>Ref</code> read from such storage and given to a borrowing parameter is retained the same way. Growing an array while one of its elements is lent traps (the callee's copy makes the array shared)</td>
+</tr>
+<tr>
+<td><code>extern struct</code> as a type</td>
+<td>batching, body</td>
+<td>an extern struct is a runtime object and always lives behind a counted handle: the name <code>Conn</code> means <code>Ref&lt;Conn&gt;</code>; <code>Ref&lt;Ref&lt;T&gt;&gt;</code> is <code>Ref&lt;T&gt;</code>; inside a generic, <code>Ref&lt;T&gt;</code> with a non-struct T is T itself (a borrow of a value is the value)</td>
+</tr>
+<tr>
+<td><code>==</code> on structs and enums; implicit integer widening; <code>String + number</code>; <code>find</code>, <code>contains</code>, <code>startsWith</code>, <code>copyFrom</code>, <code>copy</code>, <code>min</code>, <code>max</code>; <code>while (true)</code> that returns</td>
+<td>body, reader, response</td>
+<td>done. <code>==</code> is field by field (an enum: tag, then the live payload). A narrower integer converts to a wider one of the same signedness (usize and u64 interchange); signed with unsigned stays an error. The search functions take a String or an Array<u8></td>
+</tr>
+<tr>
+<td><code>Map&lt;K, V&gt;</code></td>
+<td>store, redis</td>
+<td>done, written in Gort in <code>gortc/src/prelude.gort</code> (open addressing, tombstones, 3/4 load, <code>hash(x)</code> built-in for ints, bools and Strings): <code>get</code> (V?), <code>put</code>, <code>insert</code>, <code>remove</code>, <code>has</code>, and the <code>count</code> field. <code>Ref&lt;Map&lt;K,V&gt;&gt;</code> fields left out of <code>new S { }</code> start as an empty map. No iteration yet</td>
+</tr>
+<tr>
+<td>anonymous <code>fn(..) { }</code> with captures</td>
+<td>server, redis</td>
+<td>done in the restricted form: the body is lifted to a function whose leading parameters are the captured values (copies). With captures it can only be passed to an <code>extern</code> function, which receives <code>(code, env)</code>: the code takes the environment first and frees it. Without captures it is an ordinary function value. <code>gortc --link FILE.c</code> supplies the C side for tests</td>
+</tr>
+<tr>
+<td>labeled loops <code>l: while</code>, <code>break l</code>, <code>continue l</code></td>
+<td>pipeline</td>
+<td>done (a <code>goto</code> after the scope drops)</td>
+</tr>
+<tr>
+<td><code>for (x in it)</code></td>
+<td>body, response, server</td>
+<td>done for a <code>Range</code> and an <code>Array</code> (desugared to a <code>while</code>; <code>continue</code> is safe); the <code>lines().skip(n)</code> iterators to do</td>
+</tr>
+<tr>
+<td>function types <code>fn(..): T throws E</code>, <code>fn[nopark]</code></td>
+<td>route, batching</td>
+<td>done: a plain pointer (no closures). A function name is a value; a non-throwing function given to a throwing type goes through a generated thunk. <code>fn</code> types may be enum payloads and fields</td>
+</tr>
+<tr>
+<td>slices <code>a[i..j]</code></td>
+<td>batching, pipeline, reader, io</td>
+<td>done (views)</td>
+</tr>
+<tr>
+<td><code>main(config: Config)</code></td>
+<td>server</td>
+<td>done: <code>main</code> takes nothing or one struct of numbers, <code>bool</code>, <code>String</code>; the C entry point builds the struct from its field defaults, then sets fields from <code>--name=value</code> or <code>--name value</code> (bare <code>--flag</code> for a <code>bool</code>); <code>--help</code> lists them; a bad value exits 2. A config file will override the same fields later</td>
+</tr>
+<tr>
+<td>a string literal where <code>Array&lt;u8&gt;</code> is wanted</td>
+<td>reader</td>
+<td>done: the literal's bytes as a fresh array (a literal only, for now)</td>
+</tr>
+<tr>
+<td>fields left out of <code>new T {..}</code> / <code>T {..}</code></td>
+<td>state types</td>
+<td>done: scalars are zero, <code>bool</code> false, <code>String</code> empty, <code>Array</code> empty, optionals null, including <code>Ref&lt;T&gt;?</code>; a plain <code>Ref&lt;T&gt;</code> field cannot be left out (except <code>Ref&lt;Map&gt;</code>, a new empty map). A <code>Ref</code> may still be null (a runtime value, or a null from the runtime): <code>r == null</code> is allowed, and using a null <code>Ref</code> is a <code>NullValue</code> exception where the function declares it or a <code>try</code> catches it, otherwise a trap, a plain struct has its own defaults</td>
+</tr>
+<tr>
+<td>ternary <code>c ? a : b</code></td>
+<td>pipeline, reader, db</td>
+<td>done (<code>null</code> in a branch makes the result optional)</td>
+</tr>
+<tr>
+<td><code>sync</code>, <code>scope</code>, <code>spawn</code></td>
+<td>store, server</td>
+<td>slice 2 and 3</td>
+</tr>
+</tbody>
+</table>
+<p>Order: exceptions and optionals first (they touch the C representation of every call and every handle), then the
+<code>runtime</code> package and <code>extern</code>, then generics.</p>
+<h2 id="exceptions-done">Exceptions (done)<a class="headerlink" href="#exceptions-done" title="Permanent link">&para;</a></h2>
+<p>A <code>throws</code> function returns <code>int</code> (0 ok, 1 thrown) and writes its result through a trailing <code>T* ret_out</code>. A thrown exception
+is a counted object held in one global slot (<code>gort_exc</code>: object, id, release function); <code>catch (e: T)</code> moves it into
+<code>e</code> as <code>Ref&lt;T&gt;</code>, <code>catch (e: Exception)</code> moves it type-erased. Every call that can throw is followed by a test of the
+status, and the failure path is the <code>return</code> path: it drops the pending temporaries of the statement and the locals down to the
+nearest <code>try</code> (a <code>goto</code>) or the function (a <code>return 1</code>). The callee owns argument copies even when it throws, so the caller
+unregisters them before the test. Sema requires every throw and every call that throws to be caught or declared.
+<code>tests/ok/exceptions.gort</code> throws in the middle of an argument list and through a nested <code>try</code>; the leak check passes.</p>
+<h2 id="optionals-done">Optionals (done)<a class="headerlink" href="#optionals-done" title="Permanent link">&para;</a></h2>
+<p><code>T?</code> is a nullable pointer for <code>Ref</code>, <code>String</code> and <code>Array</code> (the drop and copy are null-safe) and a <code>{ has, v }</code> pair for
+scalars and values. <code>null</code> takes the type of its context; <code>x == null</code> and <code>x != null</code> test presence. <strong>Narrowing is not
+implemented</strong>: wherever the value of an optional is needed (a field, a call, an index, an operand, an argument, <code>print</code>),
+the compiler inserts a checked unwrap. A null there is a built-in <code>NullValue</code> exception when the code handles it, and a trap (exit 101) when it does not: the unwrap throws if an enclosing <code>try</code> catches <code>NullValue</code> or <code>Exception</code>, or if the function declares <code>throws NullValue</code> or <code>Exception</code>. That keeps ordinary code free of <code>throws</code> clauses for every optional it touches; the cost is that a function that does not mention it traps instead of passing the exception to its caller. Every program the narrowing rule would accept therefore
+compiles and behaves the same; programs it would reject also compile and trap at run time. The flow analysis can come
+later as a diagnostic and an optimisation (it removes the check) without changing the generated code for accepted programs.</p>
+<h2 id="ref-shared-and-extern-kinds-done"><code>ref</code>, <code>shared</code> and extern kinds (done)<a class="headerlink" href="#ref-shared-and-extern-kinds-done" title="Permanent link">&para;</a></h2>
+<p><code>Ty::Ref</code> and <code>Ty::Arr</code> carry a <code>Share</code>. A <code>ref T</code> object is a plain count and no lock (<code>gort_retain_p</code>, <code>G_T_release_p</code>), a <code>shared T</code> the atomic count and
+lock as before; arrays have the same two layouts (<code>gort_arr_retain_p</code>, <code>gort_arr_release_p</code>). The rules, with the checks in <code>sema.rs</code> (<code>check_layouts</code>, <code>resolve_qualified</code>, the capture check in
+<code>lower_lambda</code>) and <code>share.rs</code> (a <code>ref</code> object needs no block): <a href="../../sharing/">sharing</a>. <code>extern sync struct</code> promises the C code synchronises itself; a
+plain <code>extern struct</code> is checked like a Gort type, with <code>reads fn</code> and <code>writes fn</code> giving each method's use of its receiver (unmarked: writes). The runtime
+declarations are all <code>extern sync</code> except <code>Mapping</code> and <code>Crc32</code>. A free function with <code>any</code> in its signature is declared twice (<code>f</code> and <code>f__shared</code>) and a call
+picks by its <code>any</code> arguments (<code>declare_any_fn</code>, <code>pick_layout</code>).</p>
+<h2 id="samples-state">Samples (state)<a class="headerlink" href="#samples-state" title="Permanent link">&para;</a></h2>
+<p><code>gort/http-mini</code> and <code>gort/http-mid</code> build and run with <code>gortc/rt/posix.c</code>. <code>gort/redis</code> type-checks and its generated C compiles, but it does not link:
+42 runtime symbols are missing (Mailbox, Signal, Flag, Limiter, Wakeup, waitAny, the pools, workers, signals; <code>gortc emit ... | nm -u</code>). <code>gort/http</code> still has the
+gaps listed in its own errors (undefined helpers, <code>json.stream</code>). <code>cargo test</code> keeps the first three type-checking (<code>samples_check</code>).</p>
+<h2 id="packages-extern-and-slices-done">Packages, <code>extern</code> and slices (done)<a class="headerlink" href="#packages-extern-and-slices-done" title="Permanent link">&para;</a></h2>
+<p>Files of several packages can be given in one run (<code>gortc emit gort/runtime/*.gort gort/http/*.gort</code>). All packages share
+one namespace in slice 1; an <code>import</code> must name a package among the files given. <code>extern fn</code>, <code>extern struct</code> (methods
+without bodies, <code>parks</code> recorded), <code>extern impl T { .. }</code> and <code>extern let</code> are checked and emitted as C prototypes
+(<code>gort_x_name</code>, <code>gort_x_Type_name</code>, <code>gort_g_name</code>); the C runtime in <code>c/runtime/</code> is expected to provide them, and the
+linking of the two is not done yet.</p>
+<p>A slice <code>a[lo..hi]</code> (either bound optional) is a <strong>view</strong>: a new array header sharing the run, with a count on the array it
+was cut from (the root, so a view of a view still points at the run's owner). Writes through a view are seen by the parent,
+and the run lives until the last view goes. Bounds are checked.</p>
+<h2 id="time-and-libraries-done">Time and libraries (done)<a class="headerlink" href="#time-and-libraries-done" title="Permanent link">&para;</a></h2>
+<p><code>Duration</code> and <code>Instant</code> are built-in types held as signed 64-bit nanoseconds, so they add, subtract and compare as
+integers. <code>Instant - Instant</code> is a <code>Duration</code>; <code>Instant ± Duration</code> is an <code>Instant</code>; <code>Duration * n</code> and <code>/ n</code> scale it.
+<code>Duration.seconds(n)</code>, <code>.millis(n)</code>, <code>.micros(n)</code>, <code>.nanos(n)</code> and <code>Instant.now()</code> build them; <code>2.s</code>, <code>500.ms</code>, <code>50us</code>
+are literals, and <code>16.kb</code>, <code>1.mb</code>, <code>4.gb</code> are untyped integers. <code>gortc check</code> type-checks files with no <code>main</code>
+(a library); <code>gortc emit</code> also accepts a library and emits no <code>main</code>.</p>
+<h2 id="generics-done-for-structs-and-enums">Generics (done for structs and enums)<a class="headerlink" href="#generics-done-for-structs-and-enums" title="Permanent link">&para;</a></h2>
+<p><code>struct Ring&lt;T&gt; { .. }</code> is a template. <code>Ring&lt;Task&lt;Ref&lt;Resp&gt;&gt;&gt;</code> in a type, in <code>Ring&lt;..&gt;.make(..)</code> or in a literal
+<code>Ring&lt;..&gt; { .. }</code> creates one ordinary struct (named from the arguments) with its fields and methods substituted, once; the
+methods are queued for lowering like any others, so an instance created while lowering a body is lowered too. Everything
+downstream of sema sees only ordinary structs. The arguments can be left out where they follow from the context:
+<code>Task.completed(resp)</code> from its argument, <code>Ring { slots: .. }</code> and <code>Ring.withCapacity(n)</code> from the expected type (a
+field, a <code>let</code> with a type, a <code>return</code>, a parameter), or from the field values. <strong>Not yet:</strong> generic functions.</p>
+<p><strong>The instance list is the pre-link phase.</strong> The whole program is compiled together, so each instance exists once.
+<code>gortc emit --instances</code> lists them, and the generated C starts with <code>GORT_EXTERN_INSTANCES(X)</code>, an X-macro with one
+<code>X(template, struct)</code> entry per instance of an <code>extern</code> generic (<code>Task&lt;Ref&lt;Resp&gt;&gt;</code>, <code>Mailbox&lt;Message&gt;</code>). The C runtime
+defines <code>X</code> and expands the list to provide exactly those functions, named per instance (<code>gort_x_Task_Ref_Resp__isDone</code>).
+For separate compilation (slice 4) a module will carry its generic templates as IR, and instances will be made at link
+time, cached by (template hash, arguments).</p>
+<p>Arrays now hold optionals (null-filled) and plain values as well as scalars; an array of optional handles releases each
+element when its last view goes (an element-drop function recorded in the array header).</p>
+<h2 id="next">Next<a class="headerlink" href="#next" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong>Slice 1: what the samples need.</strong> Done: enums and <code>switch</code>, optionals (with a checked unwrap in place of narrowing), exceptions, top-level <code>let</code>, <code>extern</code> and the <code>runtime</code> leaves, generics for structs and enums. To do: interfaces and <code>with</code> embedding (D16), generic functions. <code>gort/http-mini</code>, <code>http-mid</code> and <code>redis</code> type-check; <code>gort/http</code> still has gaps (see Samples).</li>
+<li><strong>Slice 2: parking.</strong> Effect inference, Level-0 frames, the lazy and eager shapes (D1, D2), against the C runtime in
+   <code>c/runtime/</code>. Goal: the tasks in <code>c/</code> come out of the compiler instead of by hand.</li>
+<li><strong>Slice 3: sharing.</strong> Done in the front end and runtime: <code>sync</code> blocks (<code>reads</code> / <code>writes</code>) with the sharing analysis in <code>share.rs</code>, a reader-writer lock in the object header, <code>ref</code> and <code>shared</code> layouts. To do: the shared and unshared layouts chosen without the lock always being taken, lock order across separate nested blocks.</li>
+<li><strong>Slice 4: modules.</strong> <code>.smod</code> with Tier A contracts, incremental builds (D1, D3, D11).</li>
+</ol>
+<p>B18 (control block placement) can run at any point: only <code>gort_rt0.h</code> depends on its answer.</p>
+<h2 id="aspect-weaving-d19-first-slice-done">Aspect weaving (D19, first slice done)<a class="headerlink" href="#aspect-weaving-d19-first-slice-done" title="Permanent link">&para;</a></h2>
+<p><code>gortc/src/weave.rs</code> rewrites the <strong>syntax tree before name resolution and typing</strong>, so the effect pass, the <code>throws</code> check, <code>share.rs</code> and the borrow rules all see the woven code as if it were hand-written, and <code>--effects</code> reports the combined effect. A function that carries an advice annotation, or whose <code>pkg.name</code> matches a glob, has its body moved to <code>name__orig</code>, and <code>name</code> becomes a wrapper with the same signature whose body is the advice instantiated for that target: <code>jp.proceed()</code> is a direct call of the next layer, <code>jp.name</code> a string literal, <code>jp.argN</code> the Nth parameter, and the advice's type parameter <code>R</code> is the target's result type. <code>@around</code> advice is one layer each (lowest <code>@order</code> outermost); <code>@before</code>, <code>@afterReturning</code>, <code>@afterThrowing</code> and <code>@after</code> form the innermost layer. <code>--notes</code> lists each woven join point with its advice and order. Tests: <code>gortc/tests/aspect/{ok,err}</code>.</p>
+<p>Not yet: <code>@order</code> between kinds, <code>@inside</code>, advice on out-of-line methods or <code>extern</code> functions, field join points, advice on generic functions, and an <code>@after</code> that sees the throw of an <code>@afterReturning</code> of the same function.</p>
+<h2 id="planned-ffi-memory-model">Planned: FFI memory model<a class="headerlink" href="#planned-ffi-memory-model" title="Permanent link">&para;</a></h2>
+<p>Contracts on <code>extern</code> parameters, a foreign-memory domain with allocators and ownership transfer by copy, and retained references through an unsafe layer: <a href="../ffi-memory-model/">plan</a>. Not started.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "toc.follow"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

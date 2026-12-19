@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/logo-mark-light.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -53,7 +53,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -544,6 +544,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language manual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../sharing/" class="md-nav__link">
         
   
@@ -584,10 +611,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
         
           
-          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
             
   
   
@@ -605,8 +632,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -735,6 +762,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../architecture/ffi-memory-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FFI memory model (plan)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../architecture/benchmarks/" class="md-nav__link">
         
   
@@ -763,6 +818,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../architecture/contention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contention budget
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../architecture/open-decisions/" class="md-nav__link">
         
   
@@ -771,6 +854,34 @@
     
   
     Open decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/compiler/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The compiler
   
 
     
@@ -1062,8 +1173,9 @@
 <h1 id="open-questions">Open questions<a class="headerlink" href="#open-questions" title="Permanent link">&para;</a></h1>
 <h2 id="design">Design<a class="headerlink" href="#design" title="Permanent link">&para;</a></h2>
 <ul>
+<li>Aspects (direction chosen, see <a href="../architecture/open-decisions/#d19-aspects-compile-time-weaving">D19</a>): advice on functions in other packages and the contract hash, advice on <code>extern</code> calls, field join points, whether <code>proceed()</code> must run exactly once, advice on generic functions.</li>
 <li>Per-instance sharing: does the flag test on each reference-count operation cost more than always-atomic for non-local references? See <a href="../sharing/">sharing</a>.</li>
-<li>Sharing (direction chosen, see <a href="../sharing/">sharing</a>): the cost of the per-instance shared flag, publishing a graph, where the lock word lives, write-once fields across modules, access modes on interfaces.</li>
+<li>Sharing (direction chosen, see <a href="../sharing/">sharing</a>): inference accuracy and function specialisation for the two layouts, generic containers over both kinds, where the lock word lives, write-once fields across modules, access modes on interfaces.</li>
 <li>Relocation (direction chosen, see <a href="../architecture/open-decisions/#d15-growable-arrays-relocation-and-stable-references">D15</a>): a non-moving header and <code>(handle, offset)</code> references. Open: the per-access cost, when a dedicated virtual region is worth it, FFI pinning, and the precision of the may-grow summary.</li>
 <li>Exact string representation, slicing and UTF-8 indexing.</li>
 <li>How does a throw interact with a scope that still has child vthreads?</li>
@@ -1074,7 +1186,8 @@
 <h2 id="not-yet-built-or-measured">Not yet built or measured<a class="headerlink" href="#not-yet-built-or-measured" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Any compiler, and therefore any module file, effect inference or generated continuation code. Everything here is hand-written C beside <code>.gort</code> source.</li>
-<li>The multi-object lock retry, and a sharded store to exercise it.</li>
+<li>Contention: run Gort's spin-then-park <code>sync</code> lock in the W2 harness with and without work, and measure tail latency near the lock ceiling. See <a href="../architecture/contention/#6-open">contention budget</a>.</li>
+<li>The multi-object lock retry (release everything, park on the blocker's queue, retry with the original ticket), the 64-bit lock id in each shared control block that replaces address ordering (today <code>gort_rt0.h</code> and <code>codegen.rs</code> sort by address and wait while holding earlier locks), and a sharded store to exercise it.</li>
 <li>Incremental table resize and key-expiry accuracy in mini-redis.</li>
 <li>A Rust or Go mini-redis for a baseline.</li>
 <li>Streaming and multipart bodies, offloaded file I/O and exception unwinding in the C.</li>
@@ -1142,7 +1255,7 @@
       <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "toc.follow"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
     
     
-      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

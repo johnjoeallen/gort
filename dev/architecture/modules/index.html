@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../assets/logo-mark-light.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -53,7 +53,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -544,6 +544,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language manual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../sharing/" class="md-nav__link">
         
   
@@ -586,10 +613,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
         
           
-          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
             
   
   
@@ -607,8 +634,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_4">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -779,6 +806,17 @@
     <span class="md-ellipsis">
       
         Access and escape summaries
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#aspects" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Aspects
       
     </span>
   </a>
@@ -984,6 +1022,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../ffi-memory-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FFI memory model (plan)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../benchmarks/" class="md-nav__link">
         
   
@@ -1012,6 +1078,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../contention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contention budget
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../open-decisions/" class="md-nav__link">
         
   
@@ -1020,6 +1114,34 @@
     
   
     Open decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../compiler/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The compiler
   
 
     
@@ -1214,6 +1336,17 @@
     <span class="md-ellipsis">
       
         Access and escape summaries
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#aspects" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Aspects
       
     </span>
   </a>
@@ -1490,7 +1623,9 @@ invariants: cleanup methods are Never; foreign=blocking implies park=May
 result:                         fresh  = yes | no                 (a new allocation nothing else refers to)
 per type field:                 mutability = write-once | mutable
 </code></pre></div>
-<p>These are what the compiler needs to report a missing or too-weak <code>sync</code>/<code>mutate</code> across modules without the callee's source. Changing a field from write-once to mutable, a parameter's access from read to write, or a result from fresh to not fresh is a breaking change.</p>
+<p>These are what the compiler needs to report a missing or too-weak <code>sync</code> across modules without the callee's source. Changing a field from write-once to mutable, a parameter's access from read to write, or a result from fresh to not fresh is a breaking change.</p>
+<h3 id="aspects">Aspects<a class="headerlink" href="#aspects" title="Permanent link">&para;</a></h3>
+<p>Weaving (D19) happens in the package that declares the advised function. A function that has advice is marked <em>advised</em> in its module entry, and its effect and <code>throws</code> summaries are those of the woven code, so adding or removing advice is a contract change by the usual rules (widening an effect is breaking). Advice that targets a function in another package is open: it would need that package recompiled, or the call site woven, and either changes the contract hash.</p>
 <h3 id="call-graph-information">Call-graph information<a class="headerlink" href="#call-graph-information" title="Permanent link">&para;</a></h3>
 <p>Retained in Tier C, and also, in reduced form, in the contract:</p>
 <ul>
@@ -1557,7 +1692,7 @@ per type field:                 mutability = write-once | mutable
 <h3 id="the-ir-boundary">The IR boundary<a class="headerlink" href="#the-ir-boundary" title="Permanent link">&para;</a></h3>
 <p>The IR is what a consumer uses to <em>regenerate</em> code, so it must carry what the generated C needs, and no more:</p>
 <ul>
-<li>Typed, structured control flow with ownership operations explicit: move, <code>Ref</code> copy and release, <code>new</code>, cleanup scopes, <code>sync</code>/<code>mutate</code> regions, throw edges.</li>
+<li>Typed, structured control flow with ownership operations explicit: move, <code>Ref</code> copy and release, <code>new</code>, cleanup scopes, <code>sync</code> regions, throw edges.</li>
 <li>Effects on every call site, and park points marked, so that frame lowering is a function of the IR alone.</li>
 <li><strong>Not</strong> raw source text, comments, formatting or macro structure.</li>
 <li>Stable under a format version number; the consumer refuses a newer major version.</li>
@@ -1732,7 +1867,7 @@ package app      import db.query@d1, db.escape@d2
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "toc.follow"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

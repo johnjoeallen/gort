@@ -13,17 +13,17 @@
         <link rel="canonical" href="https://johnjoeallen.github.io/gort/dev/architecture/open-decisions/">
       
       
-        <link rel="prev" href="../benchmarks/">
+        <link rel="prev" href="../contention/">
       
       
-        <link rel="next" href="../changes/">
+        <link rel="next" href="../compiler/">
       
       
         
       
       
       <link rel="icon" href="../../assets/logo-mark-light.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -53,7 +53,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -544,6 +544,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language manual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../sharing/" class="md-nav__link">
         
   
@@ -586,10 +613,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
         
           
-          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
             
   
   
@@ -607,8 +634,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_4">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -737,6 +764,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../ffi-memory-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FFI memory model (plan)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../benchmarks/" class="md-nav__link">
         
   
@@ -745,6 +800,34 @@
     
   
     Evaluation plan
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contention budget
   
 
     
@@ -1022,10 +1105,60 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#d19-aspects-compile-time-weaving" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D19. Aspects: compile-time weaving
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d20-region-types-a-one-type-arena-that-is-freed-whole" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D20. Region types: a one-type arena that is freed whole
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../compiler/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The compiler
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -1371,6 +1504,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#d19-aspects-compile-time-weaving" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D19. Aspects: compile-time weaving
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#d20-region-types-a-one-type-arena-that-is-freed-whole" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D20. Region types: a one-type arena that is freed whole
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1463,7 +1618,7 @@
 <li><strong>Handle.</strong> A growable container (<code>T[]</code>, string builder, map storage) is a small header that never moves: <code>{ptr, len, cap}</code> plus, when the container is shared, its lock word. Only the backing store behind <code>ptr</code> moves; growing updates <code>ptr</code> in place. This is the shape <code>Ref&lt;T&gt;</code> already has (an individually allocated object that stays put).</li>
 <li><strong>Interior references are <code>(handle, offset)</code>.</strong> <code>&amp;v[3]</code>, a slice, an iterator and a stored cursor name the container and a position. They cannot dangle, so <code>let r = &amp;v[0]; v.push(x); use(r)</code> is legal and correct. This is the offsets rule of the HTTP prototype (a <code>Request</code> is a pair of offsets), applied by the compiler instead of the programmer.</li>
 <li><strong>Deref window.</strong> The raw address exists only inside a window in which the compiler has loaded <code>ptr</code> and nothing can move the store.<ul>
-<li><em>Shared container:</em> the window is the <code>sync</code> or <code>mutate</code> block (spec 7.3, R1 and R4). Growing needs <code>mutate</code>; a reader inside <code>sync</code> therefore excludes a grow.</li>
+<li><em>Shared container:</em> the window is the <code>sync</code> block (spec 7.3, R1 and R4). Growing needs <code>writes</code>; a reader holding the object under <code>reads</code> therefore excludes a grow.</li>
 <li><em>Unshared container:</em> no lock (R6). The window ends at any call whose mutation summary says it may grow the container, and at every park point. After that the compiler reloads <code>ptr</code>. Calls through interfaces, function values or foreign code are treated as may-grow.</li>
 </ul>
 </li>
@@ -1492,14 +1647,14 @@
 <li><strong>Why not class inheritance.</strong> Open recursion turns every self-call into a dynamic call, and calls through interfaces compile against a declared effect bound (default may-park). That would degrade the may-park inference, the <code>[nopark]</code> and lock-body checks, and the access summaries the sharing rules use, program-wide. It is also where fragile-base-class bugs come from.</li>
 <li><strong>Fallback if examples need it:</strong> a <code>sealed</code> single-inheritance base with <code>override</code>, where the compiler sees the whole hierarchy and can keep the effect precise.</li>
 </ul>
-<p>Open points: the name of the inline field (<code>dog.body</code>?); clashes when two incorporated structs promote the same name (compile error until the author disambiguates); whether <code>with</code> may name an interface-typed field; <code>cleanup()</code> order (fields in reverse order of declaration, incorporated structs in the same order); how interface access modes (sharing, <code>sync</code>/<code>mutate</code>) are stated; and whether <code>: Animal</code> can be declared outside the struct (as Go and Rust allow) or only in its header.</p>
+<p>Open points: the name of the inline field (<code>dog.body</code>?); clashes when two incorporated structs promote the same name (compile error until the author disambiguates); whether <code>with</code> may name an interface-typed field; <code>cleanup()</code> order (fields in reverse order of declaration, incorporated structs in the same order); how interface access modes (sharing, <code>sync</code>) are stated; and whether <code>: Animal</code> can be declared outside the struct (as Go and Rust allow) or only in its header.</p>
 <h2 id="d17-moving-objects-between-chunks-split-control-blocks-and-weak-promotion">D17. Moving objects between chunks: split control blocks, and weak promotion<a class="headerlink" href="#d17-moving-objects-between-chunks-split-control-blocks-and-weak-promotion" title="Permanent link">&para;</a></h2>
 <p><em>Status: the split control block and the moving of bodies between chunks are <strong>rejected for counted objects</strong> by <a href="#d18-memory-model-values-handles-chunks-arrays-scopes-and-c-interop">D18</a>; the measurements below are the evidence. <code>weak.promote()</code> returning <code>Ref&lt;T&gt;?</code> stays.</em> <em>Direction, proposed by the author; unmeasured.</em> The finding that motivates it: long-lived objects scattered through shared chunks pin memory (Measured, <a href="https://github.com/johnjoeallen/gort/blob/main/bench/results/group2.md"><code>group2.md</code></a>: 6 to 11x retained after a burst). Per-type arenas separate types, not lifetimes, so a type that mixes short and long lifetimes still pins chunks. Chunked arenas already let a type arena grow without moving anything; this decision is about shrinking.</p>
 <ul>
 <li><strong>Split.</strong> The control block (strong and weak counts, metadata, a pointer to the body as <code>{chunk, offset}</code>) lives in one fixed-size control-block arena shared by all types, and never moves. <code>Ref&lt;T&gt;</code> and <code>WeakRef&lt;T&gt;</code> point at it. The body (the fields) stays in the type's chunked arena and may be moved to another chunk by copying it and updating the one pointer in the control block. No <code>Ref</code> or <code>WeakRef</code> changes, and counting never touches the body.</li>
 <li><strong>Lifetimes.</strong> When the strong count reaches zero the body is destroyed (<code>cleanup()</code> runs) and its slot freed. The control block stays until the weak count is also zero. Today's layout (spec 3.3) keeps the whole slot until then, so a dead object with a lingering <code>WeakRef</code> pins its full size; after the split it pins only the control block (about 32 bytes). A <code>WeakRef</code> that is never dropped, for example in a long-lived cache, pins that block until its holder drops the entry; holders should drop an entry when promotion fails.</li>
 <li><strong>Weak promotion returns <code>Ref&lt;T&gt;?</code></strong> (null if the object is gone). Expiry is an expected result the caller must handle, as in Java's <code>WeakReference.get()</code>, Rust's <code>Weak::upgrade</code> and C++'s <code>weak_ptr::lock</code>. Both ways of keeping the data fail identically, because the object is already destroyed at strong zero, so holding the bytes would not avoid the failure. There is no implicit promotion and no <code>ExpiredReference</code> (spec 3.1).</li>
-<li><strong>When a move is safe.</strong> An unshared object: between turns of its owning worker (scheduling is cooperative, so no raw address is live there). A shared mutable object: under <code>mutate</code>, which excludes the <code>sync</code> readers. A shared immutable object: after a grace period, once every worker has passed a park or yield. An object passed to FFI is pinned (as in D15). A pointer held in a frame across a park (D2) holds a raw body address: either it blocks the move or it is stored as <code>(control block, offset)</code>.</li>
+<li><strong>When a move is safe.</strong> An unshared object: between turns of its owning worker (scheduling is cooperative, so no raw address is live there). A shared mutable object: under <code>writes</code>, which excludes the <code>reads</code> holders. A shared immutable object: after a grace period, once every worker has passed a park or yield. An object passed to FFI is pinned (as in D15). A pointer held in a frame across a park (D2) holds a raw body address: either it blocks the move or it is stored as <code>(control block, offset)</code>.</li>
 <li><strong>A visible service, not magic (principle 10).</strong> Compaction is a runtime service with a stated policy (evacuate chunks below an occupancy threshold), a bounded step per pass, and statistics. Whether it is on is a per-type choice.</li>
 </ul>
 <p>Costs and open points:</p>
@@ -1519,7 +1674,7 @@
 <li><strong>Measured, a whole service</strong> (<a href="https://github.com/johnjoeallen/gort/blob/main/bench/results/service_split.md"><code>service_split.md</code></a>, the mixed-request service with a cache of <code>Ref&lt;User&gt;</code> objects):<ul>
 <li><em>Time (loss).</em> Work per request +4 to +12% with one worker and +6 to +27% with four; throughput -2 to -10% (one worker) and -16 to -21% (four) where requests are served from the cache; no difference where the service waits on its database. With four workers the longer critical section (a second dependent miss inside <code>sync</code>) raises failed lock attempts per request from 3.9 to 7.0.</li>
 <li><em>Memory.</em> Steady state is 14 to 17% larger. After 90% of the cache is evicted at random and traffic narrows, only moving returns memory: 44 MB resident at the end against 54 MB for the combined layout and 63 MB for the split without the mover.</li>
-<li><em>Moving while the service runs.</em> Readers exist only inside <code>sync</code>, so a move takes <code>mutate</code> on the cache lock for one chunk at a time (longest hold 48 us); no grace period or epoch tracking is needed. 54,000 bodies cost 48 ms of mover CPU and about 7% of the workers' throughput while it ran.</li>
+<li><em>Moving while the service runs.</em> Readers exist only inside <code>sync</code>, so a move takes <code>writes</code> on the cache lock for one chunk at a time (longest hold 48 us); no grace period or epoch tracking is needed. 54,000 bodies cost 48 ms of mover CPU and about 7% of the workers' throughput while it ran.</li>
 </ul>
 </li>
 <li><strong>Measured, sharded locks and clone-on-hit</strong> (<a href="https://github.com/johnjoeallen/gort/blob/main/bench/results/b12_ref.md"><code>b12_ref.md</code></a>, the same service with 16 cache locks and a hit that clones the <code>Ref</code> and reads the body after leaving the lock):<ul>
@@ -1543,7 +1698,7 @@
 <li>A <strong>scalar</strong> is a plain value: integers, floats, <code>bool</code>, <code>Duration</code>, <code>Instant</code> and the like.</li>
 <li>A <strong>handle</strong> is a counted reference: <code>Ref&lt;T&gt;</code>, <code>WeakRef&lt;T&gt;</code>, <code>String</code>, <code>Array&lt;T&gt;</code>. <strong>Every handle owns a count.</strong> A copy or a pass increments it; a drop (scope exit, reassignment, container removal) decrements it. There is no count-less reference that can be named or stored, and no <code>T&amp;</code>; the one unnamed exception is a method's receiver place (item 1, struct values). A <code>Ref&lt;T&gt;</code> always keeps its slot alive, so it cannot dangle, and a slot never moves, so a <code>Ref</code> needs no frame-residency rule across a park. The cost is one increment and one decrement per pass or copy (non-atomic when unshared, item 7); unmeasured.</li>
 <li><strong>A field is a scalar, a handle or a struct value (decided; reverses the earlier "scalar or handle" rule).</strong> A field whose type is a struct and is not wrapped in <code>Ref</code> is stored <strong>inline</strong> in its container: <code>Line { a: Point, b: Point }</code> is one body holding both points, with no separate allocation, control block or pointer chase. A field written <code>Ref&lt;Point&gt;</code> is a handle to a separate counted object with its own identity. The programmer chooses by what is written, as for locals and parameters. Inline nested values make the container's body (and so its chunk unit) larger, they have no identity of their own (no <code>Ref</code> can name <code>line.a</code>; <code>Ref&lt;Point&gt; p = line.a</code> is a copy into a new object), and they are locked with their owner (a write to <code>line.a.x</code> needs the block of the owner, as for an array element). Which fields should stay <code>Ref</code> is a per-field choice: a field that other holders share, or that has identity, is a <code>Ref</code>; a part that the container exclusively owns is inline. Library containers (<code>Map</code>, <code>OrderedSet</code>) and <code>String</code> and <code>Array</code> are handles, so <code>Store.entries</code> stays a <code>Ref&lt;Map&lt;...&gt;&gt;</code>.</li>
-<li>A <strong>counted object</strong> has its counts and metadata in a <strong>control block that is not inline in the chunk</strong>: a chunk holds only payload, and the same chunk also holds contiguous <code>Array</code> runs of bare bodies (items 2 and 3), so a header inside the unit would break them. A <code>new</code> that is never converted to a <code>Ref</code> is a <strong>bare body</strong> in a chunk of its type; one that may be converted is allocated with its control block (item 5). The body never moves. <strong>Where the control block lives is open (item 11);</strong> the recommendation is an external control block in the never-moving slab, as for arrays, holding the counts and an absolute pointer to the body.</li>
+<li>A <strong>counted object</strong> has its counts and metadata in a <strong>control block that is not inline in the chunk</strong>: an object chunk has a control section ahead of its bodies (item 11), and <code>Array</code> runs live in a different kind of chunk (item 3), so a header inside each body is not needed and runs stay flat. A <code>new</code> that is never converted to a <code>Ref</code> is a <strong>bare body</strong> in a chunk of its type; one that may be converted is allocated with its control block (item 5). The body never moves. <strong>Where the control block lives is open (item 11);</strong> the working decision is a control section in the same chunk, ahead of the body section, so a <code>Ref</code> stays a direct address and runs stay flat.</li>
 <li>A <strong>struct body without a control block</strong> exists in four places only: as the body of a counted object, as an inline field of another struct body, as an element of an <code>Array&lt;S&gt;</code> run (item 3), and as a local on the stack. <code>a[i]</code> of an <code>Array&lt;Customer&gt;</code> is a <code>Customer</code>, not a <code>Ref&lt;Customer&gt;</code>, and no <code>Ref</code> can name one element. An <code>Array&lt;Ref&lt;Customer&gt;&gt;</code> is a run of handles to separately allocated objects that happen to be <code>Customer</code>.</li>
 <li><strong>Struct values (decided; direction from the author, the two marked <em>recommended</em> are the model's proposals).</strong> <code>Ref&lt;&gt;</code> and <code>Array&lt;&gt;</code> are language elements, not library generics, so the compiler knows what an <code>Array&lt;Point&gt;</code> is. A struct with no <code>Ref</code> around it is a <strong>value</strong>: it can be a local, a parameter, a return, an <code>Array&lt;S&gt;</code> element or the body of a counted object, and it is <strong>passed and assigned by value</strong>.<ul>
 <li><code>Point</code> to <code>Point</code> copies the body. <code>Ref&lt;Point&gt;</code> to <code>Point</code> copies the body out. <code>Point</code> to <code>Ref&lt;Point&gt;</code> allocates a new counted object and copies the body in; this should require an explicit <code>new</code> so the allocation is visible (<em>recommended</em>).</li>
@@ -1565,7 +1720,7 @@
 </ul>
 <p><strong>3. Arrays.</strong></p>
 <ul>
-<li><strong>There are no bare native arrays; every array is an <code>Array</code>.</strong> An array's control block (counts, absolute pointer to the elements, <code>len</code>, <code>cap</code>) lives outside the object arenas, in a slab of control blocks that never moves. There is <strong>one control block layout</strong> for every array. The elements are a <strong>contiguous run</strong> in an ordinary chunk of the element type (no special array chunks); a new chunk is allocated if no run fits. Elements carry no per-element control block (a control block per element was rejected: 16 bytes each, 17x for <code>u8</code>, 5x for <code>i32</code>, no SIMD). An array of handles releases them when it is dropped or an element is removed.</li>
+<li><strong>There are no bare native arrays; every array is an <code>Array</code>.</strong> An array's control block (counts, absolute pointer to the elements, <code>len</code>, <code>cap</code>) lives outside the object arenas, in a slab of control blocks that never moves. There is <strong>one control block layout</strong> for every array. The elements are a <strong>contiguous run</strong> in an <strong>array chunk</strong> of the element type, a different chunk format from an object chunk (bodies only, no control section, slot count in the header; decided). A run that is large, or does not fit the free space of the current array chunk, gets its own chunk of the right size. The control block stays external because elements move when an array grows. Elements carry no per-element control block (a control block per element was rejected: 16 bytes each, 17x for <code>u8</code>, 5x for <code>i32</code>, no SIMD). An array of handles releases them when it is dropped or an element is removed.</li>
 <li><strong>Three declarations:</strong><ul>
 <li><code>Array&lt;type[size]&gt; x = new Array&lt;type&gt;</code> is <strong>bounded</strong>: capacity <code>size</code>, length 0; you can add up to <code>size</code> elements and no more. Its run is allocated up front and never moves.</li>
 <li><code>Array&lt;type&gt; x = new type[size]</code> is <strong>fixed length</strong>: length <code>size</code>, elements set to the type's default value. Its run never moves.</li>
@@ -1577,7 +1732,7 @@
 <li>The array type is written <code>Array&lt;u8&gt;</code>; <code>u8[]</code> in earlier examples was migrated to it, and array literals (<code>[]</code>) and constructors (<code>Row[]</code>, <code>T?[](n)</code>) are not yet migrated.</li>
 <li><strong>Open:</strong> whether an array handle is counted and shared by reference or an owned value; whether a growable array converts to a fixed one without a copy (a "frozen" array); the block-size policy; whether array blocks are ever compacted; what a slice <code>buf[..n]</code> is (a view with its own control block that counts the parent, or a copy as for a <code>String</code> substring); the cost of a stack buffer being an <code>Array</code> rather than a raw buffer (B17).</li>
 </ul>
-<p><strong>4. <code>String</code>.</strong> <code>String</code> is a language type that behaves like an <strong>immutable <code>Ref&lt;Array&lt;u8&gt;&gt;</code></strong>: it is reference counted and its bytes never change, so copying or passing one is a count operation, reading one needs no <code>sync</code> or <code>mutate</code>, and it can be shared across workers freely. It is written <code>String</code>. A byte array is not a string. A string literal <code>"..."</code> is stored in a <strong>permanent block</strong>, and a <code>String</code> is created that refers to it; that <code>String</code> is counted like any other, but its count reaching zero does <strong>not</strong> free the permanent block. A <strong>substring is a copy</strong> out of the parent: new bytes, no count on the parent, so a small substring never keeps a large parent alive. <strong>Open:</strong> the permanent-block layout and how the <code>String</code>'s control block marks it as not freeable.</p>
+<p><strong>4. <code>String</code>.</strong> <code>String</code> is a language type that behaves like an <strong>immutable <code>Ref&lt;Array&lt;u8&gt;&gt;</code></strong>: it is reference counted and its bytes never change, so copying or passing one is a count operation, reading one needs no <code>sync</code> block, and it can be shared across workers freely. It is written <code>String</code>. A byte array is not a string. A string literal <code>"..."</code> is stored in a <strong>permanent block</strong>, and a <code>String</code> is created that refers to it; that <code>String</code> is counted like any other, but its count reaching zero does <strong>not</strong> free the permanent block. A <strong>substring is a copy</strong> out of the parent: new bytes, no count on the parent, so a small substring never keeps a large parent alive. <strong>Open:</strong> the permanent-block layout and how the <code>String</code>'s control block marks it as not freeable.</p>
 <p><strong>5. <code>new</code>, locals and scope exit.</strong></p>
 <ul>
 <li>Simple locals (scalars, struct bodies) live on the data stack and are reclaimed at scope exit (spec 4.1). A local that owns counts (any handle) <strong>releases them when it is cleaned up</strong>: every exit path (return, error, exception, cancellation) runs the drop in reverse order of declaration.</li>
@@ -1599,13 +1754,13 @@
 <li>A value that flows to a return, or into a parameter's contents, is allocated shared up front.</li>
 <li>A shared or longer-lived object never holds a reference to a local (the concept's INV-7): a store of a local into one is rejected, or the local is published first (sharing.md R5).</li>
 </ul>
-<p><strong>7. Counts.</strong> Counts on an unshared object may be non-atomic. They become atomic when the object is shared (the shared flag of sharing.md R5, set before the handoff). Spec Phase 1 starts with atomic counts; this is the later optimisation. The saving is unmeasured.</p>
+<p><strong>7. Counts.</strong> Counts on an unshared object may be non-atomic. They are atomic when the object's type is shared: sharedness is fixed at construction and selects the layout at compile time (sharing.md R5, R6), so there is no flag and no conversion. Spec Phase 1 starts with atomic counts everywhere; this is the later optimisation. The saving is unmeasured.</p>
 <p><strong>8. Access and pointers.</strong></p>
 <ul>
-<li><strong>Shared objects:</strong> a dereference is allowed only inside a <code>sync</code> or <code>mutate</code> block, which cannot contain a parking call (sharing.md R1, R4). No exceptions.</li>
+<li><strong>Shared objects:</strong> a dereference is allowed only inside a <code>sync</code> block, which cannot contain a parking call (sharing.md R1, R4). No exceptions.</li>
 <li><strong>Unshared objects</strong> need no block for access, and <strong>there is no language-level hoisting (decided).</strong> Every access goes through the <code>Ref</code>, field or container: <code>a.b.c</code> is a load per hop. A call that removes an object from its container is therefore safe, because the next access sees the container's new state and nothing caches the old address. The injected <code>Ref</code> that earlier drafts used for a hoisted dereference through a container or field is gone, with the borrow rules it needed.</li>
 <li><strong>An optimisation, not a rule:</strong> the compiler may keep a pointer in a register over a stretch of code where it proves no call can drop the object, grow its array or park. This is invisible to the program and needs no <code>Ref</code>. An <code>Array&lt;T[]&gt;</code> base pointer is reloaded after a call that may grow it (the D15 may-grow summary); a park does not invalidate a pointer into an unshared container, because no other virtual thread can reach it.</li>
-<li><strong><code>deref()</code> is unsafe.</strong> It yields a raw pointer that the checker does not track: it can dangle after a drop, a reassignment, a may-grow call or a park, and the program is responsible. <code>deref()</code> may be called only inside an <strong><code>unsafe</code> block</strong>; there is <strong>no <code>unsafe</code> function</strong>. It is <strong>not allowed on a shared object outside <code>sync</code>/<code>mutate</code></strong>, even inside <code>unsafe</code>.</li>
+<li><strong><code>deref()</code> is unsafe.</strong> It yields a raw pointer that the checker does not track: it can dangle after a drop, a reassignment, a may-grow call or a park, and the program is responsible. <code>deref()</code> may be called only inside an <strong><code>unsafe</code> block</strong>; there is <strong>no <code>unsafe</code> function</strong>. It is <strong>not allowed on a shared object outside <code>sync</code></strong>, even inside <code>unsafe</code>.</li>
 <li><strong>Exception: a raw pointer to a stack local across a park.</strong> Under the lazy frame shape the park moves the local into a frame, so the pointer dangles. That is <a href="#d2-locals-whose-address-a-callee-holds-and-the-lazy-shape">D2</a>: the function uses an eager frame, or the local is pinned in the task arena. A <code>Ref</code> is not affected.</li>
 </ul>
 <p><strong>9. Dispatch.</strong> Gort has no virtual dispatch on struct functions, no inheritance and no open recursion (D16); a call is dynamic only at an interface call or a function value. A direct call has an exact escape and effect summary. An interface or function-value call takes the join of its possible targets' summaries, or a conservative summary (arguments escape, bound may-park) when the target set is not known (separate compilation, dynamic loading, D5, D9). <strong>Open:</strong> whether the compiler may join over every implementation it can see in one application link (closed world), or always uses the conservative summary.</p>
@@ -1621,14 +1776,99 @@
 <ul>
 <li><strong>Equality of values (item 1).</strong> A handle field inside a value: compare by identity (same object) or by the state behind it? Recommended: identity, except <code>String</code>, which compares by content because it is immutable. Floats: <code>NaN != NaN</code> would make a value unequal to itself, so compare bitwise or define it. Syntax for comparing the bodies behind two <code>Ref</code>s.</li>
 <li><strong>Struct values (item 1).</strong> Decided: parameters and returns of struct type are values passed by copy, so <code>Command</code>, <code>Scan</code>, <code>Line</code> and <code>Payload</code> stay as written. Still open: whether <code>Point</code> to <code>Ref&lt;Point&gt;</code> always needs an explicit <code>new</code>; the growable-array pin; a lint for a local copy that is mutated and then dropped; whether a value method may be declared to take a copy of <code>self</code> instead of the place.</li>
-<li><strong>Locking.</strong> Whether <code>sync(store)</code> covers the objects the <code>Store</code> holds by <code>Ref</code>, or each mutable object has its own lock and is named in its own block. This is the largest open item for the programmer; the <code>sharing.md</code> examples assume the second (<code>sync(m)</code>).</li>
-<li><strong>Where a counted object's control block lives: external, in the slab (B), as the working decision; measurement pending (B18).</strong> Item 1 earlier said "control block plus body, one unit", which contradicts chunks holding only payload (item 2) and arrays being bare contiguous runs in the same chunks (item 3). The control block of every counted object is therefore <strong>external</strong>, in the never-moving slab, with the counts and an absolute pointer to the body: the same layout as an array's. A <code>Ref</code> points at the control block, and a dereference loads the body pointer. A bare scope-owned body needs no header; a counted site allocates the body and the control block together. A dead object's body slot can be freed while a <code>WeakRef</code> keeps only the small control block, which replaces the earlier "the whole slot stays" cost. <strong>Cost:</strong> one extra load per dereference through a <code>Ref</code>, which is the B15 pointer-chase cost (75 to 174% slower in that microbenchmark). D18 rejected D17's split because of the same measurements, so B is <strong>not final until measured again without the mover (B18)</strong>. Fallbacks if B18 is too slow: <strong>(C)</strong> counts in a per-chunk side table indexed by slot, so a <code>Ref</code> is a direct address, at the price of a side entry per slot (wasteful for arrays of small elements unless the table exists only for object chunks); <strong>(A)</strong> two arenas per type, which is the special array chunk the author ruled out.</li>
+<li><strong>Locking.</strong> Whether <code>sync (reads store)</code> covers the objects the <code>Store</code> holds by <code>Ref</code>, or each mutable object has its own lock and is named in its own block. This is the largest open item for the programmer; the <code>sharing.md</code> examples assume the second (<code>sync(m)</code>).</li>
+<li><strong>Where a counted object's control block lives: in the chunk, as a control section ahead of the body section (D), as the working decision; measurement pending (B18).</strong> A chunk is one allocation, one type: <code>[chunk header][control section: N entries][body section: N slots]</code>. N is fixed per type, so the body section starts at a per-type constant offset. A <code>Ref</code> stays a <strong>direct address of the body</strong> (no extra load per dereference). The control entry is found by arithmetic: mask the address to the aligned chunk base, <code>index = (addr - base - body_offset) / size</code> (a shift or a reciprocal multiply), <code>entry = base + control_offset + index * entry_size</code>. Bodies stay contiguous because the entries are a separate section, so <code>Array</code> runs are flat as before; an array's entry is indexed by the first slot of its run. The two halves are one allocation, released together. The entry holds the strong count, the weak count and flags, about 8 bytes, with the lock word out of line (waiters in a table keyed by address; sizing still to decide). <strong>No per-slot generation (decided): a slot is not reused while its weak count is above zero.</strong> The body is destroyed when the strong count reaches zero, but the slot and its entry stay reserved until the last <code>WeakRef</code> is gone, so a <code>WeakRef</code> needs only a strong-count check to promote. Cost: a long-lived <code>WeakRef</code> pins a slot (a body-sized hole), and count operations touch a second cache line and pay the index arithmetic. Scope-owned bare bodies are not allocated in these chunks (frames, or chunks without a control section), so they waste no entries. This replaces the earlier external-slab layout (B, a control block per object with a body pointer), which cost one extra load per dereference (the B15 pointer-chase cost, 75 to 174% slower in that microbenchmark); B and a separate parallel control chunk (C) are the fallbacks. <strong>Not final until measured (B18).</strong></li>
+<li><strong>Chunk size and runs (decided).</strong> A chunk starts at <strong>64 KB</strong>; a dynamic size later is invisible to the programmer. A <strong>large run, or a run that does not fit the free space of the current chunk, gets its own chunk of an appropriate size</strong>. The <strong>chunk header holds the slot count</strong>. A <strong>growable array that outgrows its run allocates a larger chunk</strong> and reallocates in blocks. <strong>Decided:</strong> mask-to-base works because a <code>Ref</code> only ever points into a standard 64 KB chunk and own-size chunks hold only array runs (there is no <code>T&amp;</code>; an element copied into a <code>Ref</code> is a new counted object). <strong>Open:</strong> <strong>Decided:</strong> array chunks are a different format from object chunks (no control section, so no per-element waste, which would be 8x for <code>Array&lt;u8&gt;</code>), and an array's control block stays external in the slab because its elements move when it grows. This supersedes items 2 and 3 where they say a chunk holds arrays and objects together or that there are no special array chunks. <strong>No per-array header (decided):</strong> a header before each run would misalign the elements (alignment, SIMD) and would not be a whole number of slots in the free bitmap; a run's size is already <code>cap</code> in its external control block. Bookkeeping is per chunk, not per array. <strong>Per-chunk bookkeeping (decided): one small chunk header at the base, padded to the maximum alignment (64 bytes), the same format for object chunks and array chunks;</strong> it holds the kind, slot count, live count and the free bitmap, and the external descriptor table of item 2 is not used. <strong>Small arrays (decided): one shared array chunk per element type;</strong> a run is found by a bitmap run search, and a new array chunk is added when no run fits (fragmentation is the cost, to be measured). <strong>Growth (decided):</strong> when a growable array outgrows its run it allocates a larger run, copies, updates the pointer in its control block and <strong>frees the old run at once</strong>; growing a pinned array throws (item 1), so no method holds a reference into the old run. <strong>Bitmap size:</strong> it grows with the slot count (1 bit per element, 8 KB for 1-byte elements in 64 KB), so the header is 64 bytes plus the bitmap and the first body slot follows, aligned; still one format.</li>
 <li>Counted against owned array handles; frozen conversion; block-size policy; compaction; slices; stack buffers (item 3).</li>
 <li>Permanent-block layout (item 4).</li>
 <li>Closed-world dispatch join (item 9); C buffer sizes and the copy cost (item 10).</li>
 <li>Summary level, descriptor cache line, hot and cold header split (item 2).</li>
 </ul>
 <p><strong>12. To measure.</strong> Non-atomic against atomic counts on a shared-nothing path; a plain per-access load against a count-and-load (B14, B16); readers dereferencing while another thread assigns <code>Ref</code>s (false sharing), with the counts on a separate cache line from the body as a switchable layout; stack against arena placement for short-lived <code>new</code> objects; the copy cost of a value with handle fields at depth, and inline nesting against a <code>Ref</code> field for the Redis and HTTP structs (B17); fixed <code>Array&lt;T&gt;</code> run allocation against a general allocator; the cost of two allocations per array. The extra load of an external control block against a direct address, with no mover (B18). See B16, B17 and B18 in <a href="../benchmarks/">benchmarks</a>.</p>
+<h2 id="d19-aspects-compile-time-weaving">D19. Aspects: compile-time weaving<a class="headerlink" href="#d19-aspects-compile-time-weaving" title="Permanent link">&para;</a></h2>
+<p><em>Direction. First slice built in <code>gortc/src/weave.rs</code> (a syntax-tree rewrite before type checking; tests in <code>gortc/tests/aspect</code>): annotations, <code>aspect</code>, the five advice kinds, <code>&lt;R&gt;</code> bound per target by substitution, <code>@order</code> among <code>@around</code> advice, glob and annotation pointcuts, <code>--notes</code>. Not built: real generic targets, <code>@order</code> across kinds, out-of-line methods, <code>@inside</code>; an <code>@after</code> that follows a throwing <code>@afterReturning</code> runs twice.</em> Cross-cutting behaviour is written once as an <code>aspect</code> and woven into function and method executions by <code>gortc</code>. The spec is section 9a of <code>gort-design.md</code>.</p>
+<div class="highlight"><pre><span></span><code>aspect Tracing {
+    @around(@http.traced)
+    fn trace&lt;R&gt;(jp: JoinPoint&lt;R&gt;): R throws Exception {
+        let t = Instant.now()
+        let r = jp.proceed()
+        log.info(jp.name + " took " + (Instant.now() - t))
+        return r
+    }
+}
+
+@http.traced fn handle(req: Request): Response throws Exception { ... }
+</code></pre></div>
+<p>Woven shape (what the compiler emits; a direct call, no indirection):</p>
+<div class="highlight"><pre><span></span><code>Response http_handle(Request req) {            // the woven entry point
+    gort_instant t = tracing_trace_before(&amp;jp_handle);
+    Response r = http_handle__orig(req);       // proceed()
+    tracing_trace_after(&amp;jp_handle, t);
+    return r;
+}
+</code></pre></div>
+<ul>
+<li><strong>Weaving, not proxies.</strong> A proxy (decorator struct per interface) covers only interface calls and puts an indirect call on the hot path. Weaving covers plain functions, and an unadvised function is byte-for-byte unchanged.</li>
+<li><strong>Pointcuts are fully qualified.</strong> <code>@around(@http.traced)</code> names the annotation by its package path, so a pointcut resolves the same way from any file and a bare <code>@traced</code> can never match a different package's annotation. Globs are qualified too (<code>http.*</code>).</li>
+<li><strong>Advice is generic in the result type.</strong> An <code>@around</code> advice declares <code>&lt;R&gt;</code> and takes <code>JoinPoint&lt;R&gt;</code>, returning <code>R</code>; it never fixes the intercepted function's return type. The weaver instantiates the advice once per matched target (<code>R = Response</code>, <code>R = i64</code>, <code>R = unit</code> for a function returning nothing), which fits C generation and keeps the woven call direct. A bound (<code>&lt;R: Ref&lt;Resp&gt;&gt;</code>) narrows what the advice can match, and a matched target that violates the bound is a compile error at the weave site. <code>@before</code>, <code>@after</code> and <code>@afterReturning</code> return nothing and need no type parameter (<code>@afterReturning</code> receives the result as <code>R</code>).</li>
+<li><strong>Generic targets.</strong> Advice on a generic function is woven per monomorphisation: each instantiation of the target gets its own wrapper, and the advice's <code>R</code> is bound from that instantiation's concrete result type (<code>@http.traced fn first&lt;T&gt;(xs: List&lt;T&gt;): T</code> woven at <code>T = i64</code> gives <code>R = i64</code>). Nothing is woven for an instantiation that is never built, so an unused generic target costs nothing. <code>--notes</code> lists each woven instantiation separately.</li>
+<li><strong>Not a pointcut language.</strong> AspectJ-style expressions are a large design and checking surface. v1 matches by fully qualified annotation or a package/name glob, which is enough for handlers.</li>
+<li><strong>Where it runs in the compiler.</strong> After name resolution and typing, before <code>compute_effects</code> and <code>share.rs</code>, so the effect, <code>throws</code>, <code>sync</code> and borrow checks all see the woven code. Weaving never bypasses a check.</li>
+<li><strong>Effects.</strong> A function's effect is the union of its own and its advice's. Advice that may park is rejected on <code>fn[nopark]</code> targets; advice on <code>cleanup()</code> must neither park nor throw.</li>
+<li><strong><code>throws</code>.</strong> Advice must declare what it throws. <code>@afterThrowing</code> observes; only <code>@around</code> may swallow, and only if the result type allows.</li>
+<li><strong>Borrows.</strong> Arguments are lent to advice under the existing borrow rule. Advice that keeps an argument takes a counted handle or is rejected.</li>
+<li><strong><code>sync</code>.</strong> Advice wraps the whole call, outside the target's own <code>sync</code> body, so advice never parks under a lock. An <code>@inside</code> variant is deferred.</li>
+<li><strong>Visibility.</strong> <code>gortc --notes</code> lists each woven join point and the advice applied to it (principle 10).</li>
+</ul>
+<p>Open: advice on functions in other packages (the <code>.smod</code> must mark a function advised, and adding advice changes its contract hash and effect summary: see <a href="../modules/">modules</a>); advice on <code>extern</code> calls; field join points; whether <code>proceed()</code> must be called exactly once (a lint is proposed).</p>
+<h2 id="d20-region-types-a-one-type-arena-that-is-freed-whole">D20. Region types: a one-type arena that is freed whole<a class="headerlink" href="#d20-region-types-a-one-type-arena-that-is-freed-whole" title="Permanent link">&para;</a></h2>
+<p><em>Status: scope syntax, trap on a cross-region store and no strings or arrays in v1 are decided; slices 1 to 3 are built (parser, closed-type and by-value checks, the <code>region { }</code> block, the region runtime in <code>gort_rt0.h</code>, codegen of holds and uncounted internal fields, the same-region check, tests); a region may hold objects of several region struct types, which the one-type rule did not need; borrowed reads without a hold are built (<code>elide_region_holds</code> in <code>sema.rs</code>: a never-reassigned, non-escaping local that is a field read of a borrowed parameter or of another such local takes and releases no hold; <code>bintrees</code> 70 -&gt; 55 ms). <code>http-mid</code> has no use for region structs today: a request allocates one or two struct objects and about 35 arrays and strings, which v1 region structs cannot hold. Prototype: <code>bench/goose/bintrees_region.c</code> (hand-written C): <code>bintrees</code> 140 ms -&gt; 70 ms with the holds gortc emits today, 40 ms when borrowed reads take no hold (C++ and Rust vector arenas: 40 ms; Goose: 20 ms). Not built in gortc.</em></p>
+<p><strong>Problem.</strong> A counted <code>ref</code> per node pays a count update on every copy and a release-and-free per node when a structure dies. For a structure that is built, used and dropped as a whole (a tree, a parse result, a request's data) that is most of its cost. D18's per-type chunks cut the allocation; they cannot free a structure in one step, because any node may be held from elsewhere and may have a destructor.</p>
+<p><strong>Idea.</strong> A <em>region type</em> is a struct declared <code>region struct</code>. Its objects live in a <em>region</em>: a set of 64 KB-aligned, payload-only chunks that belong to one region value. Fields that point at the same type are <strong>internal refs and are uncounted</strong>. The region keeps <strong>one count of the holds that are not such fields</strong> (locals, results, parameters kept past a call, fields of other types). The hold that takes the count to 0 frees the region: its chunk list is spliced onto a cache in O(1); nothing walks the nodes. This is safe only because nothing in a region can be reached except through a counted hold or from inside, and nothing is destructed.</p>
+<p><strong>Declaration and use (proposal).</strong>
+<div class="highlight"><pre><span></span><code>region struct Node { l: ref Node?, r: ref Node?, v: i64 }     // fields: scalars and refs to Node only
+fn treeCheck(depth: usize): i64 {
+    region {                                         // makes a region for Node; `new Node` inside (dynamic extent) allocates in it
+        ref Node root = make(depth)                  // a counted hold on the region
+        return check(root)
+    }                                                // scope exit releases the hold; the last hold frees the region
+}
+</code></pre></div>
+<code>make</code> and <code>check</code> are unchanged. The handle type is <code>ref Node</code> as now; whether a handle is a region handle is a property of the <em>type</em>, fixed at declaration (as sharedness is in D18), so no runtime flag exists.</p>
+<p><strong>Rules the compiler enforces</strong> (all in <code>sema.rs</code> / <code>share.rs</code>; errors unless stated).
+1. <strong>Closed types.</strong> A region struct has no <code>cleanup()</code>, no <code>WeakRef</code>, no <code>String</code>, <code>Array</code> or other handle field, and no field of a <code>shared</code>, <code>sync</code> or <code>extern</code> type. Its fields are scalars, value structs of scalars, and refs to itself. (v1; arrays and strings need destructors, which defeat the O(1) free.)
+2. <strong>One thread.</strong> A region handle is always <code>ref</code>: <code>Ref&lt;Node&gt;</code> and <code>shared Node</code> are errors, a region struct is not used by value (<code>Node</code> as a parameter, field, local or array element is an error: write <code>ref Node</code>), and the existing plain-ref rule already stops a <code>ref</code> going to a spawned closure. <code>sync</code> on a region object is accepted and takes no lock, as for any <code>ref</code>.
+3. <strong>Internal refs do not escape uncounted.</strong> (A code generation property, not a sema error: reading a field into a local is a counted hold by construction.) A field read yields a counted hold when it is bound to a local, passed as an argument that is kept, returned, captured, or stored anywhere that is not a field of the same region type. The internal form cannot be written as a type. Reading a field to lend it straight on (<code>check(n.l)</code>) or to test it takes no hold if the value does not outlive the statement (this is the 70 -&gt; 40 ms difference; it reuses <code>escapes()</code> / the borrowed table).
+4. <strong>Stores into a field.</strong> <code>n.l = x</code> and <code>new Node { l: x }</code> need <code>x</code> to be in the same region as <code>n</code>. A static type cannot prove it, so the generated store compares the two chunk headers' region pointers (mask the address, load, compare) and traps on a mismatch with a message naming both sites. A later version may copy <code>x</code> into the right region instead.
+5. <strong>Conversions.</strong> A region handle does not convert to or from <code>Ref&lt;T&gt;</code> / <code>shared</code> handles; <code>Array&lt;Node&gt;</code> of a region type is not allowed in v1.
+6. <strong><code>new</code> needs a region.</strong> A <code>new Node</code> executed with no region scope in its dynamic extent traps (compile-time warning where the call graph shows it). The scope is <code>region { }</code>; a function may declare <code>region fn</code> to say it needs a caller's region (noted by <code>--notes</code>).
+7. <strong>Exceptions.</strong> Holds are released on unwinding like any local; a region survives an exception for as long as a hold does.</p>
+<p><strong>Mechanics.</strong>
+- <em>Layout:</em> a chunk is <code>[16 B header {region*, next}][4095 nodes of the type's size]</code>, 64 KB-aligned; the handle is the body address; no per-object count, no lock word. A run of n bodies in a chunk is a plain <code>T[n]</code> for C.
+- <em>Hold:</em> <code>region_of(h) = ((Chunk*)(h &amp; ~0xFFFF))-&gt;region</code>; a hold is <code>region-&gt;count++</code>, a release is <code>if (--region-&gt;count == 0) region_free(region)</code>.
+- <em>Free:</em> splice <code>head..tail</code> onto a thread-local chunk cache. The leak counter at exit counts live regions, not objects. ASan builds poison freed chunks.
+- <em>Size:</em> bodies larger than the chunk are rejected (a region type is small by design); one region per <code>region { }</code> scope, growing by chunks.
+- <em>Codegen:</em> a new <code>Share::Region</code> for handles to region types; <code>hty</code> picks the handle type, <code>retain_fn</code>/release sites call <code>region_hold</code>/<code>region_release</code>; field loads/stores of a region struct use the internal form; <code>compute_needh</code> is unaffected (no locks).</p>
+<p><strong>Costs and limits.</strong> A single stray hold keeps a whole region alive (retention, not unsafety). Nothing is reclaimed inside a live region, so a region type that is mutated for a long time (an LRU list, a map with deletes) grows until the region dies: use a counted <code>ref</code> for those. The compiler cannot detect growth; a debug build may warn past a size.</p>
+<p><strong>v2 direction: region-ness as a handle kind, not a type keyword.</strong> Suggested by the user. The struct is declared once, with no <code>region</code> keyword, and the compiler emits two C definitions of it: the counted one (<code>G_Node</code>, handle = count entry) and a region one (handle = body address, internal refs uncounted). Region is a third handle kind beside <code>ref</code> and <code>shared</code>, written <code>region Node</code>, in the same place as the existing layout choice (D18 item 5, docs/sharing.md R5/R6):
+- <code>region Node x = new Node { .. }</code> takes its layout from the declared type, as <code>ref T x = new T { .. }</code> does, and needs a <code>region { }</code> block (rule 6).
+- Assigning, comparing or passing between <code>region Node</code> and <code>ref Node</code> / <code>shared Node</code> is a compile error, as <code>ref</code> against <code>shared</code> is today. Converting is an explicit deep copy, if wanted.
+- The closed-type rules (rule 1) apply when the type is used as a region type: a <code>Node</code> with a <code>String</code> field is an ordinary <code>ref</code> type and is rejected only where <code>region Node</code> is written.
+- A self-reference needs a notation for "the same layout as the object holding it": <code>l: ref Node?</code> cannot mean both a counted ref and an internal one. <code>any</code> already means "the layout of the parameter" and is the candidate. Each function that handles a region value is compiled once per layout, as <code>any</code> parameters are today (<code>tests/ok/any_layout.gort</code>); a struct and its methods are instantiated per layout like a generic.
+- Benefit: the same struct serves both uses (tests, libraries) and the choice is made where the object is created and held, which matches how <code>ref</code> and <code>shared</code> work. Cost: struct and method instantiation per layout and the self-reference notation; about twice the work of the keyword form, by estimate. <code>region struct</code> would stay as shorthand for "only the region layout exists", so v1's checks, runtime and codegen carry over unchanged.</p>
+<p><strong>Alternatives considered.</strong>
+- <em>Keep per-object counts and add an arena sum.</em> The sum reaches 0 only after the cascade has visited every node, so it saves only the per-node free. Rejected for the bulk path (the outside-holds count is the same information once internal edges are excluded, and cheaper to keep).
+- <em>Scope-only regions with no count</em> (the compiler proves no handle escapes). Smaller runtime, but needs region-polymorphic functions and rejects any structure that is returned; the count makes escape safe instead of illegal.
+- <em>Joining regions on a store from another region.</em> O(chunks) to relink; deferred.</p>
+<p><strong>Decided.</strong> The ambient <code>region { }</code> block is the scope syntax for v1 (<code>new Node in r</code> is deferred). A store across regions traps (copying is deferred). No strings, arrays or other handles in a region struct in v1.</p>
+<p><strong>Open.</strong> Whether <code>region fn</code> is needed or the dynamic rule is enough; arrays and strings inside a region (needs per-region destructor lists, which gives up the O(1) free for those types); weak refs from outside (a hold on the region).</p>
+<p><strong>Plan.</strong>
+| Slice | Work | Estimate |
+|---|---|---|
+| 1 | <code>region struct</code> and the <code>region { }</code> block in the parser and AST; <code>Share::Region</code>; the closed-type check (rule 1) | 1 day |
+| 2 | Rules 2, 3, 5: sharedness, internal-ref escape, conversions, using <code>escapes()</code> and the borrowed table; diagnostics | 2 days |
+| 3 | Runtime (region, chunks, cache) and codegen (holds, internal stores, the same-region check, scope exit, leak check) | 3 days |
+| 4 | Tests (<code>tests/ok</code>, <code>tests/err</code>, ASan), <code>bintrees</code> and <code>http-mid</code> request-data benchmarks, docs | 1-2 days |</p>
 
 
 
@@ -1687,7 +1927,7 @@
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "toc.follow"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

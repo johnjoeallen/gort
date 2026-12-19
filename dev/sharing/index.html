@@ -13,7 +13,7 @@
         <link rel="canonical" href="https://johnjoeallen.github.io/gort/dev/sharing/">
       
       
-        <link rel="prev" href="../journey/06-locks/">
+        <link rel="prev" href="../manual/">
       
       
         <link rel="next" href="../architecture/">
@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/logo-mark-light.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -53,7 +53,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -541,6 +541,33 @@
       
   
   
+  
+  
+    <li class="md-nav__item">
+      <a href="../manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language manual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
     
   
   
@@ -725,6 +752,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#syntax" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Syntax
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#growable-containers" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -774,10 +812,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
         
           
-          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
             
   
   
@@ -795,8 +833,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -925,6 +963,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../architecture/ffi-memory-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FFI memory model (plan)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../architecture/benchmarks/" class="md-nav__link">
         
   
@@ -953,6 +1019,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../architecture/contention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contention budget
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../architecture/open-decisions/" class="md-nav__link">
         
   
@@ -961,6 +1055,34 @@
     
   
     Open decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/compiler/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The compiler
   
 
     
@@ -1238,6 +1360,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#syntax" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Syntax
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#growable-containers" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1280,8 +1413,8 @@
 
 
 <h1 id="sharing-and-access-checking">Sharing and access checking<a class="headerlink" href="#sharing-and-access-checking" title="Permanent link">&para;</a></h1>
-<p>One reference kind, <code>Ref&lt;T&gt;</code>. Whether an object is shared is not written anywhere. The compiler works out where a <code>sync</code> or <code>mutate</code> block is required, reports a missing or too-weak one as a compile error, and the blocks cost almost nothing on an object that was never shared. All examples are taken or adapted from <code>gort/redis/db.gort</code>.</p>
-<p>Status: <strong>Direction</strong>. Replaces the open questions about "how shareability is proven or declared" (spec 10.2, 10.3, 7.3). Nothing here is implemented; the C beside the <code>.gort</code> is hand-written.</p>
+<p>Two reference kinds, <code>ref T</code> and <code>shared T</code> (spelled <code>Ref&lt;T&gt;</code> in the current compiler). Whether an object is shared is a compile-time property of the object, fixed when it is constructed. The programmer states it in the handle's type (<code>shared T</code> or <code>ref T</code>), and for an untyped <code>let</code> the compiler infers it from where the object escapes. It works out where a <code>sync</code> block is required and reports a missing or too-weak one as a compile error. An unshared object has no lock, no atomic count and no run-time flag, so it costs nothing extra. All examples are taken or adapted from <code>gort/redis/db.gort</code>.</p>
+<p>Status: <strong>Direction</strong>. Replaces the open questions about "how shareability is proven or declared" (spec 10.2, 10.3, 7.3). Partly implemented in <code>gortc</code>: explicit <code>sync</code> blocks with the lock, R1 to R4 (where a block is required, and its mode) and the no-parking rule, with <code>spawn</code> as the publishing point (R5, by capture). Not implemented: <code>fresh</code> results, the two layouts (R5, R6) and write-once inference across modules; the C beside the <code>.gort</code> is hand-written.</p>
 <h2 id="the-rules">The rules<a class="headerlink" href="#the-rules" title="Permanent link">&para;</a></h2>
 <p><strong>R1. When is a block required?</strong> Reading or writing through a <code>Ref&lt;T&gt;</code> needs a block naming that reference when <strong>both</strong> hold:</p>
 <ol>
@@ -1290,10 +1423,46 @@
 </ol>
 <p><strong>R2. Provably local.</strong> The object was allocated in this function with <code>new</code>, and no reference to it has escaped so far on any path: it has not been passed to a function whose summary says it retains or publishes the argument, stored into a non-local object, captured by a closure, or given to <code>spawn</code> or a message. Everything else is <em>incoming</em>: a parameter, a global, a field of a non-local object, or a call result not marked fresh (below).</p>
 <p><strong>R3. Mutable.</strong> A field is mutable if anything outside object construction writes it, directly or through a method whose access summary says it writes its receiver (<code>entries.insert(...)</code> mutates <code>entries</code>). A field never written after construction is write-once, and reading it needs no block. A type whose fields are all write-once is immutable, and it needs no block anywhere.</p>
-<p><strong>R4. Modes.</strong> <code>sync</code> is read-only; <code>mutate</code> is exclusive. Writing needs <code>mutate</code>. A call made inside <code>sync</code> to a function whose summary writes the argument is an error: <code>needs mutate(store), have sync(store)</code>. This is checked even for an object that turns out never to be shared, so behaviour does not depend on sharing.</p>
-<p><strong>R5. Publishing.</strong> A reference to a local object crosses a vthread boundary when it is passed to <code>spawn</code>, sent in a message, stored in a global or in a non-local object, or captured by a closure that is. From that point the object is <em>shared</em>: the compiler treats the reference as no longer local on every later path, so R1 applies after it. At run time the object's shared flag is set before the handoff, and everything reachable from it is set too (or the compiler refuses the publish; see Open).</p>
-<p><strong>R6. Cost on an unshared object.</strong> <code>sync</code>/<code>mutate</code> test the flag once at entry. If it is clear, they do nothing. The flag only ever goes from clear to set, so the test at exit agrees with the one at entry.</p>
-<p><strong>R7. No hoisting.</strong> Every access goes through the <code>Ref</code>, field or container, so a call that removes an object from its container cannot leave a stale pointer behind. The compiler may keep a pointer in a register where it proves nothing can drop, grow or park, but the program cannot observe that. A pointer the program gets by calling <code>deref()</code> itself is unsafe, allowed only inside an <code>unsafe</code> block, and never on a shared object outside <code>sync</code>/<code>mutate</code> (D18 item 8). A <code>Ref&lt;T&gt;</code> parameter needs no block in the callee: the caller either owns the object locally or holds the block (R4 checks its mode against the callee's summary).</p>
+<p><strong>R4. Modes.</strong> A block lists each object under <code>reads</code> (read-only, shared with other readers) or <code>writes</code> (exclusive): <code>sync (reads a, b; writes c) { }</code>. All of them are locked together in a fixed order (ascending lock id: a 64-bit id in the object's control block, assigned once and never changed while the object exists), so the order they are written in does not matter. Writing needs <code>writes</code>. A call made inside the block to a function whose summary writes the argument, when the argument is listed under <code>reads</code>, is an error: <code>needs writes store, but it is listed under reads</code>. This is checked even for an object that turns out never to be shared, so behaviour does not depend on sharing.</p>
+<p><strong>What a block covers.</strong> A block on <code>a</code> covers <code>a</code>'s own fields and the values stored inline in it. It does not cover another object that <code>a</code> points to: <code>a.b.n</code> needs <code>sync (writes a.b)</code>, because <code>b</code> may also be held by some other object <code>x</code>, whose holder locks <code>x</code>, not <code>b</code>. A second handle on a local (<code>let d = c</code>) is not a new local: once <code>c</code> is published, <code>d</code> is shared too. An <code>Array&lt;T&gt;</code> is an object like any other: <code>xs[i] = v</code> on an array that is reachable from elsewhere needs <code>sync (writes xs)</code> (or <code>g.xs</code> for a field), and <code>sync (writes g)</code> does not cover <code>g.xs</code>.</p>
+<p><strong>Owned fields.</strong> A field declared <code>owns</code> holds an object or array only its struct holds, so the struct's block covers it (and what it owns in turn). The compiler checks that it is only ever given new objects and never copied out. See the <a href="../manual/#55-owned-fields-owns">manual</a>.</p>
+<p><strong>R5. Sharedness is fixed at construction.</strong> Every <code>new T</code> is either <em>shared</em> or <em>unshared</em>, decided at that site and never changed. A handle's type says which: <code>shared T</code> or <code>ref T</code> (a bare struct name is a value, stored inline; <code>Array</code> and <code>String</code> are always handles, and a bare <code>Array&lt;T&gt;</code> is unshared). A <code>new</code> takes its sharedness from its expected type (a local's declared type, a field, a parameter or a return type), so no <code>new shared</code> is written: <code>shared Db db = new Db { .. }</code>. A <code>let</code> with no declared type is inferred: the compiler marks the site shared when a reference to the object crosses a vthread boundary on any path (passed to <code>spawn</code>, sent in a message, stored in a global or in a non-local object, or captured by a closure that does one of these), and unshared otherwise. In the first compiler only the declared form exists, and an untyped <code>let x = new T</code> is unshared. A wrong inference is repaired by declaring the type, never by converting an object, so there is no promotion and no representation change. A reference to a shared object is treated as non-local on every path, so R1 applies to it.</p>
+<p><strong>Type rule.</strong> Sharedness is part of the handle's type, and there is no conversion between <code>ref T</code> and <code>shared T</code>. Storing a <code>ref</code> handle into a shared object, or passing one across a vthread boundary, is a compile error that names the allocation site and the fix (declare it <code>shared</code>). A shared object holds only shared handles, values, scalars and <code>String</code>, so nothing is walked at a handoff and no graph is published. <code>String</code> is immutable and always counted atomically, whichever object holds it, so it needs no <code>shared</code> form.</p>
+<p><code>shared</code> qualifies one handle, so a container and its elements are separate choices:</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>The container</th>
+<th>The elements</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>shared Array&lt;Thing&gt;</code></td>
+<td>shared (atomic count, lock)</td>
+<td><code>Thing</code> is a value, inline, covered by the array's lock</td>
+</tr>
+<tr>
+<td><code>Array&lt;shared Thing&gt;</code></td>
+<td>unshared (plain count, no lock)</td>
+<td>shared handles, each with its own lock</td>
+</tr>
+<tr>
+<td><code>shared Array&lt;shared Thing&gt;</code></td>
+<td>shared</td>
+<td>shared handles; a block on the array covers its membership, not an element's body</td>
+</tr>
+<tr>
+<td><code>shared Array&lt;ref Thing&gt;</code></td>
+<td>error</td>
+<td>an unshared handle inside a shared object</td>
+</tr>
+</tbody>
+</table>
+<p><code>Array&lt;ref Thing&gt;</code> and <code>Array&lt;shared Thing&gt;</code> are different instances of the generic, with no conversion between them.</p>
+<p><strong>R6. Two layouts, no run-time flag.</strong> The compiler emits two C representations of one Gort type. An unshared object is a plain (non-atomic) count and the data: no lock, no atomic operation, no flag. A shared object is an atomic count, a vthread-aware reader-writer lock and the data. The compiler picks the allocation, count, destroy and <code>sync</code> operations from the type, so no code asks at run time whether an object is shared. A <code>sync</code> block on an unshared object compiles to nothing. A function that accepts either kind may be specialised into two C versions; this is an option, not a requirement. The compiler may drop a lock acquisition when it proves the current vthread already holds a sufficient lock.</p>
+<p><strong>R7. No hoisting.</strong> Every access goes through the <code>Ref</code>, field or container, so a call that removes an object from its container cannot leave a stale pointer behind. The compiler may keep a pointer in a register where it proves nothing can drop, grow or park, but the program cannot observe that. A pointer the program gets by calling <code>deref()</code> itself is unsafe, allowed only inside an <code>unsafe</code> block, and never on a shared object outside <code>sync</code> (D18 item 8). A <code>Ref&lt;T&gt;</code> parameter needs no block in the callee: the caller either owns the object locally or holds the block (R4 checks its mode against the callee's summary). The summary names the object by its path from the parameter (<code>a</code>, <code>a.b</code>), so the caller must hold a block on that object, not only on the parameter. A lambda has no checked caller and holds its own blocks.</p>
 <p><strong>R8. Runtime types.</strong> A type declared <code>extern</code> (Signal, Flag, Limiter, Mailbox, Wakeup) synchronises itself. Its methods need no block, whoever calls them and whether or not the object is shared; the <code>extern</code> declaration is a promise, as it is for parking. Only Gort-defined types follow R1 to R7.</p>
 <p><strong>Globals and <code>spawn</code>.</strong> A module-level <code>let</code> is one process-wide binding set before any vthread starts, so the object it holds is published at that point (R5); a module-level <code>var</code> is local to each vthread. <code>gort/http/store.gort</code> shows a <code>let users: Ref&lt;UserTable&gt;</code>. A <code>Ref&lt;T&gt;</code> to a local passed to <code>spawn</code> inside a <code>scope</code> is allowed because the scope waits for the child; the object it refers to is reachable from another vthread from then on, so R5 applies to it.</p>
 <p><strong>Fresh results.</strong> A function whose result is a new allocation that nothing else refers to is marked <code>fresh</code> in its summary, so <code>let db = Db.make(lim)</code> is local in the caller until it escapes. Without <code>fresh</code> the caller must treat the result as incoming.</p>
@@ -1308,7 +1477,7 @@
 <span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="n">line</span><span class="w"> </span><span class="n">in</span><span class="w"> </span><span class="n">readLines</span><span class="p">(</span><span class="n">path</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">        </span><span class="n">store</span><span class="p">.</span><span class="n">entries</span><span class="p">.</span><span class="n">insert</span><span class="p">(</span><span class="n">Bytes</span><span class="p">.</span><span class="n">copyOf</span><span class="p">(</span><span class="n">line</span><span class="p">.</span><span class="n">key</span><span class="p">),</span><span class="w"> </span><span class="n">Entry</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">value</span><span class="o">:</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Value</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">bytes</span><span class="o">:</span><span class="w"> </span><span class="n">line</span><span class="p">.</span><span class="n">value</span><span class="p">.</span><span class="n">copy</span><span class="p">()</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="n">expiresAt</span><span class="o">:</span><span class="w"> </span><span class="n">null</span><span class="w"> </span><span class="p">})</span>
 <span class="w">    </span><span class="p">}</span>
-<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">entries</span><span class="p">.</span><span class="n">count</span><span class="w">            </span><span class="c1">// local: no sync, no mutate</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">entries</span><span class="p">.</span><span class="n">count</span><span class="w">            </span><span class="c1">// local: no block</span>
 <span class="p">}</span>
 </code></pre></div>
 <p>Under the earlier <code>SharedRef</code> idea this would have needed a different type or a separate shared variant. Here it is the same <code>Store</code> and the same code as the server uses.</p>
@@ -1330,7 +1499,7 @@
 <span class="w">        </span><span class="c1">// Reading `store` (the field of Db) needs no block: it is write-once.</span>
 <span class="w">        </span><span class="c1">// Reading `store.entries` does: Store.entries is mutable (set and purgeExpired write it),</span>
 <span class="w">        </span><span class="c1">// and the Store is incoming, so R1 requires a block naming the reference. sync is enough for a read (R4).</span>
-<span class="w">        </span><span class="n">sync</span><span class="p">(</span><span class="n">store</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">reads</span><span class="w"> </span><span class="n">store</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">            </span><span class="n">let</span><span class="w"> </span><span class="n">e</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">entries</span><span class="p">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
 <span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="n">e</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">null</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">null</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="n">e</span><span class="p">.</span><span class="n">value</span>
 <span class="w">        </span><span class="p">}</span>
@@ -1360,12 +1529,12 @@
 </tr>
 <tr>
 <td><code>store.entries</code> read</td>
-<td><code>sync(store)</code></td>
-<td><code>entries</code> is mutable and the <code>Store</code> is incoming (R1); a read needs only <code>sync</code> (R4)</td>
+<td><code>sync (reads store)</code></td>
+<td><code>entries</code> is mutable and the <code>Store</code> is incoming (R1); a read needs only <code>reads</code> (R4)</td>
 </tr>
 <tr>
 <td><code>store.entries</code> written (<code>set</code>, <code>purgeExpired</code>)</td>
-<td><code>mutate(store)</code></td>
+<td><code>sync (writes store)</code></td>
 <td>writing needs the exclusive mode (R4)</td>
 </tr>
 <tr>
@@ -1380,37 +1549,37 @@
 </tr>
 </tbody>
 </table>
-<p>This is why the code writes <code>sync(store)</code> and not <code>sync(db)</code>: the lock belongs to the object with the mutable field, not to the <code>Db</code> that merely holds a reference to it.</p>
+<p>This is why the code writes <code>sync (reads store)</code> and not <code>sync (reads db)</code>: the lock belongs to the object with the mutable field, not to the <code>Db</code> that merely holds a reference to it.</p>
 <h2 id="example-3-errors-the-compiler-reports">Example 3: errors the compiler reports<a class="headerlink" href="#example-3-errors-the-compiler-reports" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="c1">// redis/stats.gort</span>
 <span class="n">package</span><span class="w"> </span><span class="n">redis</span>
 
 <span class="n">fn</span><span class="w"> </span><span class="n">size</span><span class="p">(</span><span class="n">db</span><span class="o">:</span><span class="w"> </span><span class="n">Ref</span><span class="o">&lt;</span><span class="n">Db</span><span class="o">&gt;</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="n">usize</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">db</span><span class="p">.</span><span class="n">store</span><span class="p">.</span><span class="n">entries</span><span class="p">.</span><span class="n">count</span><span class="w">         </span><span class="c1">// error: store.entries is mutable and db is incoming</span>
-<span class="p">}</span><span class="w">                                         </span><span class="c1">//   fix: sync(db.store) { return db.store.entries.count }</span>
+<span class="p">}</span><span class="w">                                         </span><span class="c1">//   fix: sync (reads db.store) { return db.store.entries.count }</span>
 </code></pre></div>
 <div class="highlight"><pre><span></span><code><span class="c1">// redis/trim.gort</span>
 <span class="n">package</span><span class="w"> </span><span class="n">redis</span>
 
 <span class="n">fn</span><span class="w"> </span><span class="n">trim</span><span class="p">(</span><span class="n">store</span><span class="o">:</span><span class="w"> </span><span class="n">Ref</span><span class="o">&lt;</span><span class="n">Store</span><span class="o">&gt;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="n">sync</span><span class="p">(</span><span class="n">store</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">reads</span><span class="w"> </span><span class="n">store</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">        </span><span class="n">store</span><span class="p">.</span><span class="n">entries</span><span class="p">.</span><span class="n">remove</span><span class="p">(</span><span class="n">oldest</span><span class="p">(</span><span class="n">store</span><span class="p">))</span><span class="w">   </span><span class="c1">// error: entries.remove writes its receiver</span>
-<span class="w">    </span><span class="p">}</span><span class="w">                                         </span><span class="c1">//   needs mutate(store), have sync(store)</span>
+<span class="w">    </span><span class="p">}</span><span class="w">                                         </span><span class="c1">//   needs writes store, but it is listed under reads</span>
 <span class="p">}</span>
 </code></pre></div>
 <div class="highlight"><pre><span></span><code><span class="c1">// redis/peek.gort</span>
 <span class="n">package</span><span class="w"> </span><span class="n">redis</span>
 
 <span class="n">fn</span><span class="w"> </span><span class="n">peekKeys</span><span class="p">(</span><span class="n">store</span><span class="o">:</span><span class="w"> </span><span class="n">Ref</span><span class="o">&lt;</span><span class="n">Store</span><span class="o">&gt;</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="n">Ref</span><span class="o">&lt;</span><span class="n">Map</span><span class="o">&lt;</span><span class="n">Bytes</span><span class="p">,</span><span class="w"> </span><span class="n">Entry</span><span class="o">&gt;&gt;</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="n">sync</span><span class="p">(</span><span class="n">store</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">reads</span><span class="w"> </span><span class="n">store</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">entries</span><span class="w">              </span><span class="c1">// allowed: entries is a Ref&lt;Map&gt;, so this copies the Ref out and takes a count</span>
 <span class="w">    </span><span class="p">}</span>
 <span class="p">}</span>
 
 <span class="n">fn</span><span class="w"> </span><span class="n">countKeys</span><span class="p">(</span><span class="n">store</span><span class="o">:</span><span class="w"> </span><span class="n">Ref</span><span class="o">&lt;</span><span class="n">Store</span><span class="o">&gt;</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="n">usize</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">let</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">peekKeys</span><span class="p">(</span><span class="n">store</span><span class="p">)</span>
-<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">count</span><span class="w">                        </span><span class="c1">// error: m is incoming and Map is mutable: needs sync(m)</span>
-<span class="p">}</span><span class="w">                                         </span><span class="c1">//   fix: sync(m) { return m.count }  (or do the count inside sync(store), before the Ref leaves)</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">count</span><span class="w">                        </span><span class="c1">// error: m is incoming and Map is mutable: needs `sync (reads m)`</span>
+<span class="p">}</span><span class="w">                                         </span><span class="c1">//   fix: sync (reads m) { return m.count }  (or do the count inside `sync (reads store)`, before the Ref leaves)</span>
 </code></pre></div>
 <p>The messages name the chain and the fix. A missing block on a reference that turns out never to be shared is still reported: that is the over-approximation in R2, and the cost is one extra block that does nothing at run time.</p>
 <h2 id="example-4-publishing-and-what-changes-after-it">Example 4: publishing, and what changes after it<a class="headerlink" href="#example-4-publishing-and-what-changes-after-it" title="Permanent link">&para;</a></h2>
@@ -1431,15 +1600,15 @@
 <span class="n">package</span><span class="w"> </span><span class="n">redis</span>
 
 <span class="n">fn</span><span class="w"> </span><span class="n">expireAndCount</span><span class="p">(</span><span class="n">store</span><span class="o">:</span><span class="w"> </span><span class="n">Ref</span><span class="o">&lt;</span><span class="n">Store</span><span class="o">&gt;</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="n">usize</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="n">mutate</span><span class="p">(</span><span class="n">store</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-<span class="w">        </span><span class="n">purgeBatch</span><span class="p">(</span><span class="n">store</span><span class="p">)</span><span class="w">                 </span><span class="c1">// summary: purgeBatch writes param 0 -&gt; mutate required: ok</span>
+<span class="w">    </span><span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">writes</span><span class="w"> </span><span class="n">store</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">purgeBatch</span><span class="p">(</span><span class="n">store</span><span class="p">)</span><span class="w">                 </span><span class="c1">// summary: purgeBatch writes param 0 -&gt; writes required: ok</span>
 <span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">entries</span><span class="p">.</span><span class="n">count</span>
 <span class="w">    </span><span class="p">}</span>
 <span class="p">}</span>
 
 <span class="n">fn</span><span class="w"> </span><span class="n">statsOnly</span><span class="p">(</span><span class="n">store</span><span class="o">:</span><span class="w"> </span><span class="n">Ref</span><span class="o">&lt;</span><span class="n">Store</span><span class="o">&gt;</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="n">usize</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="n">sync</span><span class="p">(</span><span class="n">store</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-<span class="w">        </span><span class="n">purgeBatch</span><span class="p">(</span><span class="n">store</span><span class="p">)</span><span class="w">                 </span><span class="c1">// error: purgeBatch writes its argument; have sync(store)</span>
+<span class="w">    </span><span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">reads</span><span class="w"> </span><span class="n">store</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">purgeBatch</span><span class="p">(</span><span class="n">store</span><span class="p">)</span><span class="w">                 </span><span class="c1">// error: purgeBatch writes its argument; store is listed under reads</span>
 <span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">entries</span><span class="p">.</span><span class="n">count</span>
 <span class="w">    </span><span class="p">}</span>
 <span class="p">}</span>
@@ -1464,32 +1633,32 @@
 <span class="p">}</span>
 
 <span class="n">fn</span><span class="w"> </span><span class="n">step</span><span class="p">(</span><span class="n">w</span><span class="o">:</span><span class="w"> </span><span class="n">Ref</span><span class="o">&lt;</span><span class="n">World</span><span class="o">&gt;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="n">mutate</span><span class="p">(</span><span class="n">w</span><span class="p">.</span><span class="n">player</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">w</span><span class="p">.</span><span class="n">player</span><span class="p">.</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">     </span><span class="c1">// the Ref is the owner</span>
-<span class="w">    </span><span class="n">sync</span><span class="p">(</span><span class="n">w</span><span class="p">.</span><span class="n">player</span><span class="p">)</span><span class="w">   </span><span class="p">{</span><span class="w"> </span><span class="n">log</span><span class="p">(</span><span class="n">w</span><span class="p">.</span><span class="n">player</span><span class="p">.</span><span class="n">len2</span><span class="p">())</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">writes</span><span class="w"> </span><span class="n">w</span><span class="p">.</span><span class="n">player</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">w</span><span class="p">.</span><span class="n">player</span><span class="p">.</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">     </span><span class="c1">// the Ref is the owner</span>
+<span class="w">    </span><span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">reads</span><span class="w"> </span><span class="n">w</span><span class="p">.</span><span class="n">player</span><span class="p">)</span><span class="w">   </span><span class="p">{</span><span class="w"> </span><span class="n">log</span><span class="p">(</span><span class="n">w</span><span class="p">.</span><span class="n">player</span><span class="p">.</span><span class="n">len2</span><span class="p">())</span><span class="w"> </span><span class="p">}</span>
 <span class="p">}</span>
 
 <span class="n">fn</span><span class="w"> </span><span class="n">drift</span><span class="p">(</span><span class="n">f</span><span class="o">:</span><span class="w"> </span><span class="n">Ref</span><span class="o">&lt;</span><span class="n">Field</span><span class="o">&gt;</span><span class="p">,</span><span class="w"> </span><span class="n">i</span><span class="o">:</span><span class="w"> </span><span class="n">usize</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="n">mutate</span><span class="p">(</span><span class="n">f</span><span class="p">.</span><span class="n">pts</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">pts</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">        </span><span class="c1">// an element has no identity: the array is the owner</span>
+<span class="w">    </span><span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">writes</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">pts</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">pts</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">        </span><span class="c1">// an element has no identity: the array is the owner</span>
 <span class="p">}</span>
 
 <span class="n">fn</span><span class="w"> </span><span class="n">nudge</span><span class="p">(</span><span class="n">f</span><span class="o">:</span><span class="w"> </span><span class="n">Ref</span><span class="o">&lt;</span><span class="n">Fleet</span><span class="o">&gt;</span><span class="p">,</span><span class="w"> </span><span class="n">i</span><span class="o">:</span><span class="w"> </span><span class="n">usize</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="n">Ref</span><span class="o">&lt;</span><span class="n">Point</span><span class="o">&gt;</span><span class="w"> </span><span class="n">p</span>
-<span class="w">    </span><span class="n">sync</span><span class="p">(</span><span class="n">f</span><span class="p">.</span><span class="n">ships</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">ships</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="p">}</span><span class="w">             </span><span class="c1">// copy the handle out (takes a count), release the array lock</span>
-<span class="w">    </span><span class="n">mutate</span><span class="p">(</span><span class="n">p</span><span class="p">)</span><span class="w">     </span><span class="p">{</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">               </span><span class="c1">// then lock the Point itself</span>
+<span class="w">    </span><span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">reads</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">ships</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">ships</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="p">}</span><span class="w">             </span><span class="c1">// copy the handle out (takes a count), release the array lock</span>
+<span class="w">    </span><span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">writes</span><span class="w"> </span><span class="n">p</span><span class="p">)</span><span class="w">     </span><span class="p">{</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">               </span><span class="c1">// then lock the Point itself</span>
 <span class="p">}</span>
 </code></pre></div>
 <p>Errors the compiler reports:</p>
-<div class="highlight"><pre><span></span><code><span class="n">sync</span><span class="p">(</span><span class="n">w</span><span class="p">.</span><span class="n">player</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">w</span><span class="p">.</span><span class="n">player</span><span class="p">.</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">   </span><span class="c1">// error: Point.move writes its receiver; needs mutate(w.player), have sync</span>
-<span class="n">w</span><span class="p">.</span><span class="n">player</span><span class="p">.</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w">                      </span><span class="c1">// error: Point is mutable and w.player is incoming; needs mutate(w.player)</span>
-<span class="n">sync</span><span class="p">(</span><span class="n">f</span><span class="p">.</span><span class="n">ships</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">ships</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">  </span><span class="c1">// error: the array lock does not cover the Point behind the Ref</span>
+<div class="highlight"><pre><span></span><code><span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">reads</span><span class="w"> </span><span class="n">w</span><span class="p">.</span><span class="n">player</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">w</span><span class="p">.</span><span class="n">player</span><span class="p">.</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">   </span><span class="c1">// error: Point.move writes its receiver; needs writes w.player, but it is listed under reads</span>
+<span class="n">w</span><span class="p">.</span><span class="n">player</span><span class="p">.</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w">                      </span><span class="c1">// error: Point is mutable and w.player is incoming; needs `sync (writes w.player)`</span>
+<span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">reads</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">ships</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">ships</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">  </span><span class="c1">// error: the array lock does not cover the Point behind the Ref</span>
 </code></pre></div>
 <p>The last one assumes each object has its own lock (D18 item 11, Locking: open). Copy or in place is the developer's choice, and the compiler cannot tell which was meant:</p>
-<div class="highlight"><pre><span></span><code><span class="n">sync</span><span class="p">(</span><span class="n">f</span><span class="p">.</span><span class="n">pts</span><span class="p">)</span><span class="w">   </span><span class="p">{</span><span class="w"> </span><span class="n">let</span><span class="w"> </span><span class="n">q</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">pts</span><span class="p">[</span><span class="n">i</span><span class="p">];</span><span class="w"> </span><span class="n">q</span><span class="p">.</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">   </span><span class="c1">// q is a copy: f.pts[i] is untouched</span>
-<span class="n">mutate</span><span class="p">(</span><span class="n">f</span><span class="p">.</span><span class="n">pts</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">pts</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">              </span><span class="c1">// in place</span>
+<div class="highlight"><pre><span></span><code><span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">reads</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">pts</span><span class="p">)</span><span class="w">   </span><span class="p">{</span><span class="w"> </span><span class="n">let</span><span class="w"> </span><span class="n">q</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">pts</span><span class="p">[</span><span class="n">i</span><span class="p">];</span><span class="w"> </span><span class="n">q</span><span class="p">.</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">   </span><span class="c1">// q is a copy: f.pts[i] is untouched</span>
+<span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">writes</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">pts</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">pts</span><span class="p">[</span><span class="n">i</span><span class="p">].</span><span class="n">move</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">              </span><span class="c1">// in place</span>
 </code></pre></div>
 <p>On a growable <code>Array&lt;T[]&gt;</code>, an element used as <code>self</code> is pinned for the call, so a callee that grows the same array is an error (a compile error when its summary shows it, otherwise a run-time "array pinned" exception):</p>
 <div class="highlight"><pre><span></span><code><span class="k">struct</span><span class="w"> </span><span class="nc">Spawner</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">fn</span><span class="w"> </span><span class="nf">spawnMore</span><span class="p">(</span><span class="n">all</span><span class="o">:</span><span class="w"> </span><span class="n">Array</span><span class="o">&lt;</span><span class="n">Spawner</span><span class="p">[]</span><span class="o">&gt;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">all</span><span class="p">.</span><span class="n">push</span><span class="p">(</span><span class="n">Spawner</span><span class="w"> </span><span class="p">{})</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span>
-<span class="n">mutate</span><span class="p">(</span><span class="n">all</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">all</span><span class="p">[</span><span class="mi">0</span><span class="p">].</span><span class="n">spawnMore</span><span class="p">(</span><span class="n">all</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">    </span><span class="c1">// error: all[0] is pinned for the call and spawnMore grows `all`</span>
+<span class="n">sync</span><span class="w"> </span><span class="p">(</span><span class="n">writes</span><span class="w"> </span><span class="n">all</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">all</span><span class="p">[</span><span class="mi">0</span><span class="p">].</span><span class="n">spawnMore</span><span class="p">(</span><span class="n">all</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w">    </span><span class="c1">// error: all[0] is pinned for the call and spawnMore grows `all`</span>
 </code></pre></div>
 <table>
 <thead>
@@ -1502,7 +1671,7 @@
 <tbody>
 <tr>
 <td>Lock</td>
-<td><code>sync</code>/<code>mutate</code> naming the owner</td>
+<td>a <code>sync</code> block naming the owner</td>
 <td>reports a missing or too-weak block</td>
 </tr>
 <tr>
@@ -1631,25 +1800,44 @@ purgeBatch  param 0: write
 </code></pre></div>
 <p>A consumer of <code>db.smod</code> can run every check above with no source. An implementation change that makes <code>Db.lim</code> mutable changes the contract hash and is reported as a breaking change, because every reader of <code>lim</code> now needs a block.</p>
 <h2 id="generated-c-for-a-block">Generated C for a block<a class="headerlink" href="#generated-c-for-a-block" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><span class="c1">// sync(store) { ... } where store is incoming</span>
-<span class="kt">bool</span><span class="w"> </span><span class="n">sh</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">obj_is_shared</span><span class="p">(</span><span class="n">store</span><span class="p">);</span><span class="w">                  </span><span class="c1">// one load of the control-block flag</span>
-<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">sh</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">st_t</span><span class="w"> </span><span class="n">s</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">rwlock_read_enter</span><span class="p">(</span><span class="n">t</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">store</span><span class="o">-&gt;</span><span class="n">lock</span><span class="p">);</span><span class="w"> </span><span class="cm">/* may park; PARKED unwinds as usual */</span><span class="w"> </span><span class="p">}</span>
+<div class="highlight"><pre><span></span><code><span class="c1">// sync (reads store) { ... } where store is a shared type</span>
+<span class="n">st_t</span><span class="w"> </span><span class="n">s</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">rwlock_read_enter</span><span class="p">(</span><span class="n">t</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">store</span><span class="o">-&gt;</span><span class="n">lock</span><span class="p">);</span><span class="w">     </span><span class="c1">// may park; PARKED unwinds as usual</span>
 <span class="cm">/* body: no parking inside, no slice checks */</span>
-<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">sh</span><span class="p">)</span><span class="w"> </span><span class="n">rwlock_read_exit</span><span class="p">(</span><span class="o">&amp;</span><span class="n">store</span><span class="o">-&gt;</span><span class="n">lock</span><span class="p">);</span><span class="w">          </span><span class="c1">// on every exit path, including throws</span>
+<span class="n">rwlock_read_exit</span><span class="p">(</span><span class="o">&amp;</span><span class="n">store</span><span class="o">-&gt;</span><span class="n">lock</span><span class="p">);</span><span class="w">                  </span><span class="c1">// on every exit path, including throws</span>
 </code></pre></div>
-<p>Reference counts follow the same split. An object the compiler proves local uses plain counts. A reference to a non-local object tests the flag: plain count if clear, atomic if set. That test per copy and release is a real cost, and the alternative (always atomic for non-local) is simpler and slower; <code>bench/c/refcount_bench.c</code> is where it gets measured (Open).</p>
+<p>For an unshared type the same block emits only the body. Counts follow the type too: <code>rc_inc_plain</code> and <code>rc_dec_plain</code> on an unshared object, <code>rc_inc_atomic</code> and <code>rc_dec_atomic</code> on a shared one. There is no flag test per copy or release.</p>
+<h2 id="syntax">Syntax<a class="headerlink" href="#syntax" title="Permanent link">&para;</a></h2>
+<p><em>Status: proposed grammar for the first compiler pass. Implemented so far: <code>ref T</code> and <code>shared T</code> for Gort structs, with both layouts, the type rules and the spawn, global and extern-generic checks.</em></p>
+<div class="highlight"><pre><span></span><code>type   := qual? name ('&lt;' type (',' type)* '&gt;')? suffix*
+qual   := 'ref' | 'shared'
+suffix := '?' | '[' N ']'
+</code></pre></div>
+<ul>
+<li><strong><code>ref</code> and <code>shared</code> are soft keywords</strong> (a qualifier only where a type name follows, so a variable may still be called <code>shared</code>) and qualify the one handle written after them. <code>ref Db</code> and <code>shared Db</code> are handles to an unshared and a shared <code>Db</code>. A bare struct name is a value, stored inline. A bare <code>Array&lt;T&gt;</code> or <code>String</code> is a handle: <code>Array&lt;T&gt;</code> is unshared, and <code>String</code> is always atomic (R5).</li>
+<li><strong>A suffix applies to the whole qualified handle.</strong> <code>shared Db?</code> is an optional shared handle, and <code>Array&lt;shared Thing&gt;?</code> an optional unshared array of shared handles. <code>T[N]</code> is only ever a fixed run of values (<code>Thing[4]</code>, <code>u8[N]</code>), so a qualifier on it is an error. An array of handles is written <code>Array&lt;shared Thing&gt;</code>, and a shared array <code>shared Array&lt;..&gt;</code>; there is no short form.</li>
+<li><strong>Qualifiers nest through type arguments only where the argument is a handle:</strong> <code>Map&lt;String, shared Entry&gt;</code>, <code>Ring&lt;ref Task&gt;</code>. A qualifier on a scalar or a value type is an error.</li>
+<li><strong><code>new</code> has no qualifier.</strong> Its sharedness is the expected type's: <code>shared Db db = new Db { .. }</code>, a <code>shared Db</code> field or parameter, a <code>shared Db</code> return type. With no expected type (<code>let x = new Db { .. }</code>) the first pass makes it <code>ref Db</code>.</li>
+<li><strong>No conversion between <code>ref T</code> and <code>shared T</code></strong>, in an assignment, an argument or a return. A call passing a <code>shared</code> object to a <code>ref</code> parameter is an error that suggests the fix. A function that works on either kind needs the specialisation described under R6, which the first pass does not have.</li>
+<li><strong>Lending a value to a parameter</strong> (the current borrow rule) works only for <code>ref T</code> parameters: a value in a frame is not a shared object.</li>
+<li><strong><code>WeakRef&lt;T&gt;</code> names its target's kind:</strong> <code>WeakRef&lt;shared T&gt;</code>. The weak handle itself follows the array rule.</li>
+<li><strong><code>extern</code> types are opaque C, so Gort cannot know whether they are thread-safe.</strong> The default <code>extern struct Conn</code> is not: it is a handle that takes <code>ref</code> or <code>shared</code> like any other (<code>shared Conn</code> is the <code>Arc&lt;RwLock&lt;Conn&gt;&gt;</code> case, the lock being the handle's own). An <code>extern sync struct Mailbox</code> promises that its C code synchronises itself (R8); it is always counted atomically, has no lock and takes no qualifier. Each method of a non-<code>sync</code> extern type states its mode, <code>reads</code> or <code>writes</code>, and an unmarked method is <code>writes</code>, so the same R1 to R4 checks apply as for Gort functions. A parking method cannot be called inside a <code>sync</code> block (R4), so a <code>shared Conn</code> cannot call <code>recv</code> under its lock; a socket is normally a <code>ref Conn</code> owned by one vthread and reached from others through a <code>sync</code> type.</li>
+<li><strong>Control block placement favours C.</strong> Anything that can be passed to C is a plain pointer to its data, so no header precedes an array's run or an <code>extern</code> object's body. An array's control block is apart from its run (D18 item 3); an <code>extern</code> handle's control block is external too, and holds the count, the lock (in the <code>shared</code> layout), the C pointer and the destructor, so a C object that C allocated can be wrapped without copying. Passing an array to C pins it for the call, and a <code>shared</code> array's lock is held across that call, so the call cannot park. Slice 0's 16-byte header before the body stays for Gort structs, which C never sees; for arrays and <code>extern</code> types the placement is fixed by this rule, and B18 decides only how Gort structs are laid out.</li>
+</ul>
+<p><strong>Migration.</strong> The compiler today gives every counted object atomic counts and a lock, which is the <code>shared</code> layout. While the samples are converted, <code>Ref&lt;T&gt;</code> is accepted as an alias for <code>shared T</code>, so nothing changes behaviour until a sample is rewritten to <code>ref T</code> on purpose. Done in <code>gortc</code>: <code>shared T</code> is <code>Ref&lt;T&gt;</code>; <code>ref T</code> is the plain layout for Gort structs (a non-atomic count, no lock, no <code>sync</code> needed). Also done: <code>extern sync struct</code>, <code>reads fn</code> and <code>writes fn</code> on extern methods (unmarked: writes), and <code>ref</code> on a plain extern type. Arrays have both layouts too: a bare <code>Array&lt;T&gt;</code> (or <code>ref Array&lt;T&gt;</code>) is unshared, <code>shared Array&lt;T&gt;</code> has the atomic count and the lock, a new array takes the layout it is stored in, a shared object may hold only <code>shared</code> arrays (or <code>owns</code> ones), and a runtime (<code>extern</code>) function takes either layout. A function over either layout writes <code>any</code> before a handle type (<code>fn sum(a: any Array&lt;i64&gt;)</code>): it is compiled once for each layout, one <code>any</code> per signature means one layout, a call picks by its <code>any</code> arguments and rejects a mix, and a call with no handle argument to say (a new array) uses the unshared one. <code>any</code> is for free functions only. Not yet: <code>any</code> on methods or function values, <code>copy()</code> of an array of handles, a C-allocated object wrapped with an external control block, escape inference for an untyped <code>let</code> (it takes the layout of its first use), and the lock-free <code>Plain</code> header (it keeps the 16-byte header, so only the atomics and the lock are gone). Because the keywords are soft, the four tests that name a variable <code>shared</code> needed no rename.</p>
 <h2 id="growable-containers">Growable containers<a class="headerlink" href="#growable-containers" title="Permanent link">&para;</a></h2>
-<p>A container that can relocate its storage (arrays, builders, map tables) is reached through a non-moving header, and references into it are <code>(header, offset)</code>. Growing a shared container needs <code>mutate</code>, reading it needs <code>sync</code>, so a raw address is valid exactly inside the block that holds it and a grow cannot happen under a reader (R1, R4, R7). An unshared container has no lock; its raw address is valid until the next call that may grow it or the next park. See spec 4.5 and <a href="../architecture/open-decisions/#d15-growable-arrays-relocation-and-stable-references">D15</a>.</p>
+<p>A container that can relocate its storage (arrays, builders, map tables) is reached through a non-moving header, and references into it are <code>(header, offset)</code>. Growing a shared container needs <code>writes</code>, reading it needs <code>reads</code>, so a raw address is valid exactly inside the block that holds it and a grow cannot happen under a reader (R1, R4, R7). An unshared container has no lock; its raw address is valid until the next call that may grow it or the next park. See spec 4.5 and <a href="../architecture/open-decisions/#d15-growable-arrays-relocation-and-stable-references">D15</a>.</p>
 <h2 id="open">Open<a class="headerlink" href="#open" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Publishing a graph.</strong> Setting the flag on everything reachable costs a walk at the publish. Alternatives: refuse to publish an object whose graph has local-only parts that are not themselves being published; or make <code>spawn</code> and message sends take only values whose reachable graph is already shared or immutable.</li>
-<li><strong>Where the lock word lives.</strong> In every control block (costs bytes on every promoted object), or allocated at the first publish (costs an indirection).</li>
-<li><strong>Counts per instance.</strong> A flag test in each count operation, or atomic always for non-local references. Needs <code>refcount_bench</code> on realistic access patterns.</li>
+<li><strong>Inference accuracy.</strong> A site is shared if any path publishes it. Measure how often this over-approximates in <code>gort/</code> (an object shared only on a rare path pays atomics on all paths).</li>
+<li><strong>Specialising functions.</strong> Whether a function over <code>Ref&lt;T&gt;</code> is compiled once per sharedness (code size) or only where a call site needs it.</li>
+<li><strong>Generic containers.</strong> A library container over <code>ref T</code> and over <code>shared T</code> needs two instantiations (table in R5).</li>
+<li><strong>Reference syntax.</strong> <code>ref T</code> and <code>shared T</code> replace <code>Ref&lt;T&gt;</code>; the parser, <code>sema.rs</code>, <code>codegen.rs</code>, the samples and the docs still say <code>Ref&lt;T&gt;</code> until the rename.</li>
+<li><strong>Where the lock word lives.</strong> In the shared layout only, so unshared objects pay no bytes. Inline in the control block or out of line (waiters in a table keyed by address) is still open. The lock id (8 bytes, also shared layout only) sits beside it; it orders multi-object blocks and is not an address.</li>
 <li><strong>Write-once across modules.</strong> A field is write-once if no code in its defining module writes it. Public fields that other modules may write need either a mutability declaration or a rule that they are mutable by default.</li>
 <li><strong>Immutable types.</strong> Inferred from R3 as above; whether to also let the programmer assert it (for a compile error if a later change breaks it) is undecided.</li>
 <li><strong>Runtime types that are not thread-safe.</strong> R8 treats every <code>extern</code> type as self-synchronising. Whether an <code>extern</code> declaration may say otherwise (a handle that one vthread must own) is undecided.</li>
 <li><strong>Interfaces and function values.</strong> A call through one needs a declared access mode per parameter, as it needs an effect bound. Default is "writes", the safe direction for the caller.</li>
-<li><strong>Lint.</strong> A value read in a <code>sync</code> block and used to decide a write in a separate <code>mutate</code> block on the same object (the get-then-put race of spec 7.2). A warning, not an error.</li>
+<li><strong>Lint.</strong> A value read in one <code>sync (reads x)</code> block and used to decide a write in a separate <code>sync (writes x)</code> block on the same object (the get-then-put race of spec 7.2). A warning, not an error.</li>
 </ul>
 
 
@@ -1709,7 +1897,7 @@ purgeBatch  param 0: write
       <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "toc.follow"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
     
     
-      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

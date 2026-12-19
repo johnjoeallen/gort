@@ -1,0 +1,1971 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A small compiled language for network servers: C++-style value types, Go-style embedding, reference counting built into the language, and no garbage collector. Designed one measured step at a time">
+      
+      
+      
+        <link rel="canonical" href="https://johnjoeallen.github.io/gort/dev/manual/">
+      
+      
+        <link rel="prev" href="../journey/06-locks/">
+      
+      
+        <link rel="next" href="../sharing/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/logo-mark-light.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Language manual - Gort</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#language-manual" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Gort" class="md-header__button md-logo" aria-label="Gort" data-md-component="logo">
+      
+  <img src="../assets/logo-mark-dark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Gort
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Language manual
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/johnjoeallen/gort" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    johnjoeallen/gort
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Gort" class="md-nav__button md-logo" aria-label="Gort" data-md-component="logo">
+      
+  <img src="../assets/logo-mark-dark.svg" alt="logo">
+
+    </a>
+    Gort
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/johnjoeallen/gort" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    johnjoeallen/gort
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The journey
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    The journey
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journey/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The journey
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journey/01-why/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Why Gort
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journey/02-foundations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Measuring the foundations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journey/03-http/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. An HTTP server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journey/04-comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Measured Against Go, Java and Rust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journey/05-mini-redis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. mini-redis
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journey/06-locks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Locks that park
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language manual
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language manual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-values-and-handles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Values and handles
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Values and handles">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#11-making-a-counted-object" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.1 Making a counted object
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#12-copying-and-cleanup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.2 Copying and cleanup
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#13-optionals-and-null" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.3 Optionals and null
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#14-mutability-of-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.4 Mutability of names
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-borrowing-lending-a-value-to-a-reft-parameter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Borrowing: lending a value to a Ref&lt;T&gt; parameter
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Borrowing: lending a value to a Ref&lt;T&gt; parameter">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#21-when-a-parameter-borrows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1 When a parameter borrows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#22-where-a-value-can-be-lent-from" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2 Where a value can be lent from
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#23-arrays-and-lent-elements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.3 Arrays and lent elements
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#24-summary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.4 Summary
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-arrays-strings-and-slices" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Arrays, strings and slices
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-enums" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Enums
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-sharing-and-sync" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Sharing and sync
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. Sharing and sync">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#51-the-block" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.1 The block
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#52-when-a-block-is-required" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.2 When a block is required
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#53-what-a-block-covers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.3 What a block covers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#54-arrays-under-sync" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.4 Arrays under sync
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#55-owned-fields-owns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.5 Owned fields: owns
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#56-spawn-and-publishing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.6 spawn and publishing
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-parking-effects-and-fnnopark" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Parking, effects and fn[nopark]
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-aspects-planned-not-implemented" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Aspects (planned, not implemented)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Errors
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-keeping-this-page-current" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Keeping this page current
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sharing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sharing and access checking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture: compilation, suspension and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/suspension/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Suspension and continuations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compiled modules and linking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/dispatch-and-ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dispatch and external code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/ffi-memory-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FFI memory model (plan)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation plan
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/contention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contention budget
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/open-decisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Open decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/compiler/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The compiler
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/changes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changes and contradictions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../open-questions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Open questions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../repo-map/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Repository map
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-values-and-handles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Values and handles
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Values and handles">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#11-making-a-counted-object" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.1 Making a counted object
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#12-copying-and-cleanup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.2 Copying and cleanup
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#13-optionals-and-null" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.3 Optionals and null
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#14-mutability-of-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.4 Mutability of names
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-borrowing-lending-a-value-to-a-reft-parameter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Borrowing: lending a value to a Ref&lt;T&gt; parameter
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Borrowing: lending a value to a Ref&lt;T&gt; parameter">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#21-when-a-parameter-borrows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1 When a parameter borrows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#22-where-a-value-can-be-lent-from" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2 Where a value can be lent from
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#23-arrays-and-lent-elements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.3 Arrays and lent elements
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#24-summary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.4 Summary
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-arrays-strings-and-slices" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Arrays, strings and slices
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-enums" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Enums
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-sharing-and-sync" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Sharing and sync
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. Sharing and sync">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#51-the-block" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.1 The block
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#52-when-a-block-is-required" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.2 When a block is required
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#53-what-a-block-covers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.3 What a block covers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#54-arrays-under-sync" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.4 Arrays under sync
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#55-owned-fields-owns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.5 Owned fields: owns
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#56-spawn-and-publishing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.6 spawn and publishing
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-parking-effects-and-fnnopark" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Parking, effects and fn[nopark]
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-aspects-planned-not-implemented" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Aspects (planned, not implemented)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Errors
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-keeping-this-page-current" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Keeping this page current
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="language-manual">Language manual<a class="headerlink" href="#language-manual" title="Permanent link">&para;</a></h1>
+<p>The reference for Gort as <code>gortc</code> accepts it today. It is kept in step with the compiler: when a rule changes, this page changes in the same commit. Rules marked <strong>checked</strong> are enforced by the compiler and have a test under <code>gortc/tests/</code> (<code>ok/</code> programs run, <code>err/</code> programs are rejected with the quoted message). Rules marked <strong>design</strong> are in <a href="https://github.com/johnjoeallen/gort/blob/main/gort-design.md"><code>gort-design.md</code></a> but not built yet. Why the rules are what they are is in <a href="../sharing/">Sharing and access checking</a> and the <a href="../architecture/compiler/">compiler notes</a>; this page says what they are.</p>
+<h2 id="1-values-and-handles">1. Values and handles<a class="headerlink" href="#1-values-and-handles" title="Permanent link">&para;</a></h2>
+<p>Every type is one of two kinds.</p>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>Types</th>
+<th>Stored</th>
+<th>Copy</th>
+<th>Counted</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>value</td>
+<td>integers, <code>bool</code>, <code>f64</code>, <code>Duration</code>, <code>Instant</code>, <code>struct</code>, <code>enum</code></td>
+<td>inline in the variable, field or element that holds it</td>
+<td>by value</td>
+<td>no</td>
+</tr>
+<tr>
+<td>handle</td>
+<td><code>Ref&lt;T&gt;</code>, <code>String</code>, <code>Array&lt;T&gt;</code>, <code>WeakRef&lt;T&gt;</code></td>
+<td>the variable holds an address</td>
+<td>copying the handle shares the object</td>
+<td>yes</td>
+</tr>
+</tbody>
+</table>
+<p>A <code>struct</code> is a value. <code>let b = a</code> copies it, and <code>b.x = 1</code> does not change <code>a</code>. A struct inside a struct is stored inline, so <code>Line { a: Point, b: Point }</code> is one allocation, and a struct cannot contain itself by value (<strong>checked</strong>: <code>contains itself by value</code>).</p>
+<p>A <strong>handle</strong> names an object that lives elsewhere. Copying a handle adds a count; the object is freed when the last count goes. There is no tracing collector, so cleanup is deterministic: a count drops at scope exit, on <code>return</code>, <code>break</code>, <code>continue</code> and <code>throw</code>.</p>
+<h3 id="11-making-a-counted-object">1.1 Making a counted object<a class="headerlink" href="#11-making-a-counted-object" title="Permanent link">&para;</a></h3>
+<p><code>new T { ... }</code> allocates an object of struct type <code>T</code> and gives a <code>Ref&lt;T&gt;</code>. Writing a struct literal where a <code>Ref</code> is wanted, without <code>new</code>, is an error (<code>write new to allocate a counted object</code>). A <code>new</code> that never becomes a <code>Ref</code> on any path of the function is <em>scope-owned</em>: a bare body, freed at the end of its scope, with no count at all. A <code>new</code> that is converted to a <code>Ref</code> on any path is counted from the start. Both look the same in source.</p>
+<p>A variable bound to <code>new</code> cannot be reassigned (<strong>checked</strong>: <code>cannot be reassigned</code>), because the compiler may have given it an uncounted body.</p>
+<h3 id="12-copying-and-cleanup">1.2 Copying and cleanup<a class="headerlink" href="#12-copying-and-cleanup" title="Permanent link">&para;</a></h3>
+<p>A struct with a <code>cleanup()</code> function owns something that must be released once, so it <strong>cannot be copied</strong> (<strong>checked</strong>: <code>cannot copy a value of type Res</code>; this includes a struct that holds one inline: <code>Outer</code>). Hand it around as a <code>Ref&lt;Res&gt;</code>, or lend it (section 2). <code>cleanup()</code> runs when the last count goes. It must not park or throw (<strong>checked</strong>: <code>cleanup() of Res may park</code>).</p>
+<h3 id="13-optionals-and-null">1.3 Optionals and null<a class="headerlink" href="#13-optionals-and-null" title="Permanent link">&para;</a></h3>
+<p><code>T?</code> is a value or <code>null</code>. For a handle it is a nullable handle; for a scalar it is the value plus a presence flag. A <code>T</code> that is not optional is never null (<strong>checked</strong>: <code>x == null</code> on a non-optional is <code>never null</code>). <code>var x: T?</code> starts as <code>null</code>. A <code>switch</code> over an optional must cover <code>Null</code>.</p>
+<h3 id="14-mutability-of-names">1.4 Mutability of names<a class="headerlink" href="#14-mutability-of-names" title="Permanent link">&para;</a></h3>
+<p><code>let</code> binds once (<code>x is not mutable</code>), <code>var</code> can be reassigned. A <code>let</code> struct value cannot have its fields assigned (<code>p is not mutable</code>). A <code>let</code> that holds a <code>Ref</code> can still change the <em>object's</em> fields, because the object is not the variable.</p>
+<h2 id="2-borrowing-lending-a-value-to-a-reft-parameter">2. Borrowing: lending a value to a <code>Ref&lt;T&gt;</code> parameter<a class="headerlink" href="#2-borrowing-lending-a-value-to-a-reft-parameter" title="Permanent link">&para;</a></h2>
+<p>A function that takes <code>Ref&lt;T&gt;</code> normally gets a counted handle. A plain struct or enum value (a <code>var</code> local, a field, a temporary) can be given to such a parameter without making an object: it is <strong>lent by address</strong>. No count moves, and the callee's changes show in the caller (<code>ok/borrow.gort</code>).</p>
+<div class="highlight"><pre><span></span><code>struct Pos { x: i64 }
+fn bump(p: Ref&lt;Pos&gt;) { p.x += 1 }
+fn main() {
+    var p = Pos { x: 1 }
+    bump(p)              // lent: p.x is now 2
+}
+</code></pre></div>
+<h3 id="21-when-a-parameter-borrows">2.1 When a parameter borrows<a class="headerlink" href="#21-when-a-parameter-borrows" title="Permanent link">&para;</a></h3>
+<p>A parameter <strong>borrows</strong> when the function only <em>reads through it, compares it, or passes it to another borrowing parameter</em>. These are inferred; you do not write them.</p>
+<p>A function that <strong>stores</strong> the handle (into a field, array element or global), <strong>returns</strong> it, <strong>throws</strong> it, or is <strong>used as a function value</strong>, does not borrow that parameter. Giving it a lent value is an error that names the parameter (<strong>checked</strong>: <code>cannot lend a value to parameter 2 of keep</code>, <code>err/borrow_escapes.gort</code>). The fix is to make the object with <code>new</code>, or keep the value as a <code>Ref</code> from the start.</p>
+<p>A borrowing parameter is not released by the callee. Through a function value a lent value is copied into a new counted object instead, because the callee's borrow status is unknown there.</p>
+<h3 id="22-where-a-value-can-be-lent-from">2.2 Where a value can be lent from<a class="headerlink" href="#22-where-a-value-can-be-lent-from" title="Permanent link">&para;</a></h3>
+<p>A value is lent only from a <strong>stable place</strong>: inline in a local, or inside an object that a local or temporary keeps alive.</p>
+<p>A place reached <em>through a handle read from a field, element or global</em> (<code>bump(h.child.pos)</code>) is lent too, but first the caller takes its own count on that handle, held to the end of the statement (a <code>Ref&lt;Child&gt;</code> temporary). So a callee that replaces <code>h.child</code> cannot free what the lent address points into (<code>ok/borrow_owner.gort</code>, <code>ok/borrow_field.gort</code>, <code>ok/borrow_local.gort</code>). A <code>Ref</code> read from such storage and given to a borrowing parameter is retained the same way.</p>
+<h3 id="23-arrays-and-lent-elements">2.3 Arrays and lent elements<a class="headerlink" href="#23-arrays-and-lent-elements" title="Permanent link">&para;</a></h3>
+<p>Growing an array while one of its elements is lent <strong>traps</strong> at run time: the callee's copy of the handle makes the array shared, and a shared array cannot grow (<code>grow while the array is shared or viewed</code>). The same trap applies to appending to an array that has a slice view.</p>
+<h3 id="24-summary">2.4 Summary<a class="headerlink" href="#24-summary" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>You write</th>
+<th>What happens</th>
+<th>Count</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>f(r)</code> with <code>r: Ref&lt;T&gt;</code></td>
+<td>the callee gets a retained handle, or borrows it if it only reads</td>
+<td>+1 for the call if retained</td>
+</tr>
+<tr>
+<td><code>f(v)</code> with <code>v</code> a struct value and a borrowing <code>Ref&lt;T&gt;</code> parameter</td>
+<td>lent by address</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>f(v)</code> with a non-borrowing parameter</td>
+<td>error</td>
+<td></td>
+</tr>
+<tr>
+<td><code>f(h.child.pos)</code></td>
+<td>caller retains <code>h.child</code> for the statement, lends the place</td>
+<td>+1 temporary</td>
+</tr>
+<tr>
+<td><code>f(v)</code> through a function value</td>
+<td>copied into a new counted object</td>
+<td>new object</td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-arrays-strings-and-slices">3. Arrays, strings and slices<a class="headerlink" href="#3-arrays-strings-and-slices" title="Permanent link">&para;</a></h2>
+<p><code>Array&lt;T&gt;</code> is a counted handle to a run of <code>T</code>. <code>length</code> is the elements in use; <code>capacity()</code> is the elements allocated. Indexing and slicing are checked against the capacity (a violation traps). <code>String</code> is immutable and counted; literals are permanent and never counted.</p>
+<p>An element type must be a value, a <code>Ref&lt;T&gt;</code>, or an optional of one (<strong>checked</strong>: <code>an array element must be ...</code> for <code>new Ref&lt;P&gt;[3]</code>). An array of <code>T?</code> where <code>T</code> is a handle drops each live element when the array dies.</p>
+<p>A <strong>slice</strong> <code>a[lo..hi]</code> is a view that shares the same storage and keeps the parent alive. Writes through a view show in the parent. An array can <strong>grow</strong> (append, <code>grow</code>) only while it has exactly one count and is not a view; otherwise it traps. Growth replaces the run with one twice as long, the first growth being to 256.</p>
+<p>Arrays are objects for locking purposes (section 5).</p>
+<h2 id="4-enums">4. Enums<a class="headerlink" href="#4-enums" title="Permanent link">&para;</a></h2>
+<p>Enum payloads can be of any type. Only the live variant's payload is held; <code>drop</code> and <code>copy</code> switch on the tag. A <code>switch</code> binding of a payload names the payload itself, with no copy, when the arm assigns to it or calls a method on it. A <code>switch</code> needs a <code>default</code> arm unless it covers every variant.</p>
+<h2 id="5-sharing-and-sync">5. Sharing and <code>sync</code><a class="headerlink" href="#5-sharing-and-sync" title="Permanent link">&para;</a></h2>
+<p>Whether an object is shared is not written anywhere. The compiler decides where a <code>sync</code> block is needed and reports a missing or too-weak one as an error. The full rules R1 to R8 are in <a href="../sharing/">Sharing and access checking</a>; this section is what they mean for the programmer.</p>
+<h3 id="51-the-block">5.1 The block<a class="headerlink" href="#51-the-block" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>sync (reads a, b; writes c) { ... }
+</code></pre></div>
+<p>Each named object is listed under <code>reads</code> (shared with other readers; the body may not write through it) or <code>writes</code> (exclusive). All of them are locked together in one fixed order (by each object's lock id, assigned once and never changed while the object exists), so the order written does not matter. Naming one object under both is an error. The target must be a <code>Ref&lt;T&gt;</code> or an <code>Array&lt;T&gt;</code>, or an optional one (<code>Ref&lt;T&gt;?</code>, <code>Array&lt;T&gt;?</code>), which locks what it points to and fails like any use of a null (<code>null value used</code>) when it is null (<code>ok/sync_optional.gort</code>, <code>trap/sync_null.gort</code>). So an element of an array of handles can be locked by copying it out under the array's lock and naming the copy: <code>sync (reads g.items) { cur = g.items[i] }</code> then <code>sync (writes cur) { cur.n = 5 }</code>; an <code>extern</code> type needs no block (it synchronises itself).</p>
+<ul>
+<li>The lock is <strong>re-entrant within a call tree</strong>: a nested block on an object the thread already holds takes nothing and releases nothing. A <code>writes</code> entry inside a block that holds the object under <code>reads</code> upgrades in place.</li>
+<li>A block is released on <code>return</code>, <code>break</code>, <code>continue</code> and <code>throw</code>.</li>
+<li>The body <strong>must not park</strong> (<strong>checked</strong>: <code>a sync block must not park</code>). A function that enters a block is itself marked may-park.</li>
+<li>A block nested inside another on a <em>different</em> object is a warning; use the grouped form.</li>
+</ul>
+<h3 id="52-when-a-block-is-required">5.2 When a block is required<a class="headerlink" href="#52-when-a-block-is-required" title="Permanent link">&para;</a></h3>
+<p>Reading or writing through a <code>Ref&lt;T&gt;</code> needs a block <strong>naming that reference</strong> when both hold: the object is not provably local, and the field touched is mutable.</p>
+<ul>
+<li><strong>Provably local</strong>: made with <code>new</code> in this function and its handle has not escaped on any path so far (stored, captured, passed to something that keeps it, given to <code>spawn</code>, or copied). A fresh function result is local until it escapes. Everything else is incoming: a parameter, a global, a field of a non-local object, a call result that is not fresh.</li>
+<li><strong>Mutable</strong>: some code anywhere assigns the field, grows it, or calls something that writes it. A field never written after <code>new</code> is write-once and reads without a block.</li>
+<li><strong>Copies are not new objects</strong>: <code>let d = c</code> is a second handle. Once <code>c</code> is published, <code>d</code> is shared.</li>
+</ul>
+<h3 id="53-what-a-block-covers">5.3 What a block covers<a class="headerlink" href="#53-what-a-block-covers" title="Permanent link">&para;</a></h3>
+<p>A block on <code>a</code> covers <code>a</code>'s own fields and values stored inline in it. It does <strong>not</strong> cover another object <code>a</code> points to. <code>a.b.n</code> needs <code>sync (writes a.b)</code>, because <code>b</code> may be held by another object <code>x</code>, whose holder locks <code>x</code> and not <code>b</code> (<strong>checked</strong>, <code>err/share_alias_inner.gort</code>).</p>
+<p>A <code>Ref</code> parameter or receiver needs no block in the callee: the caller either owns the object locally or holds the block, and the compiler checks the caller's block against the callee's summary, including its <strong>mode</strong> (<code>passing it to bump, which writes through it, needs writes g</code>).</p>
+<p>This holds at any depth. The callee's summary records the <em>path</em> to each object it reaches through its receiver or a parameter (<code>a</code>, <code>a.b</code>, <code>a.b.c</code>), and the caller must hold a block naming that object: <code>bump(a)</code> that writes <code>a.b.n</code> needs <code>sync (writes a.b)</code>, and a block on <code>a</code> alone is rejected (<code>err/share_ref_deep_caller.gort</code>, <code>ok/sync_ref_deep.gort</code>). Writing through <code>a.b</code> does not make the field <code>b</code> itself mutable; only assigning <code>a.b = ...</code> does.</p>
+<p><strong>Lambdas hold their own locks.</strong> A lambda is started by <code>spawn</code> or called through a function value, so nothing checks its caller. Whatever it needs of the objects it captured, or of its parameters, it must hold itself: <code>startThread(fn() { bump(g) })</code> is rejected unless the lambda wraps the call in <code>sync (writes g)</code> (<code>err/share_lambda_captured.gort</code>, <code>ok/sync_lambda_captured.gort</code>).</p>
+<h3 id="54-arrays-under-sync">5.4 Arrays under <code>sync</code><a class="headerlink" href="#54-arrays-under-sync" title="Permanent link">&para;</a></h3>
+<p>An <code>Array&lt;T&gt;</code> is an object of its own with its own lock; a slice locks the array it looks into.</p>
+<table>
+<thead>
+<tr>
+<th>Access</th>
+<th>Needs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>array made in this function, or returned by a <em>fresh</em> function (every <code>return</code> is a new array, or a view of a parameter whose argument is itself local)</td>
+<td>nothing</td>
+</tr>
+<tr>
+<td>array returned by a function that returns a stored array (<code>return self.xs</code>)</td>
+<td>as shared as the field it came from: the copy needs its own block</td>
+</tr>
+<tr>
+<td><code>g.xs[i]</code>, <code>g.xs.length</code>, append, where <code>g</code> is shared and something changes <code>xs</code> in place</td>
+<td><code>sync (reads g.xs)</code> / <code>sync (writes g.xs)</code></td>
+</tr>
+<tr>
+<td><code>let xs = g.xs</code> then <code>xs[i] = v</code></td>
+<td><code>sync (writes xs)</code> on the copy</td>
+</tr>
+<tr>
+<td>global array that something changes in place</td>
+<td>a block naming it</td>
+</tr>
+<tr>
+<td>array field reached through this function's receiver or parameter, at any depth of plain field steps (<code>self.xs</code>, <code>g.xs</code>, <code>a.b.xs</code>)</td>
+<td>the caller's block on that array: the callee's summary records the field path it reads or writes, and a caller that does not hold the object locally must hold <code>sync (reads/writes a.b.xs)</code></td>
+</tr>
+<tr>
+<td>array reached through an element (<code>self.items[i].xs</code>)</td>
+<td>a block in this function: the caller cannot name "element i"</td>
+</tr>
+<tr>
+<td>array field of a struct held by value</td>
+<td>nothing</td>
+</tr>
+<tr>
+<td>array declared <code>owns</code></td>
+<td>the owner's block (section 5.5)</td>
+</tr>
+</tbody>
+</table>
+<p><code>sync (writes g)</code> <strong>does not cover <code>g.xs</code></strong>.</p>
+<p>An <code>extern</code> function receives an array as a raw pointer and a length, <code>(void* p, size_t p_len)</code>, and the caller keeps the array alive for the call. It gives an array back as <code>gort_xarr { void* p; size_t n; }</code>. The runtime compares the returned pointer with the data of each array argument:</p>
+<ul>
+<li>inside an argument's data (at an element boundary): the result is <strong>that array</strong>, or a view of it when the pointer or length differs (<code>firstHalf</code>, <code>dropFirst</code> in <code>ok/extern_array.gort</code>); writes through the result show in the original;</li>
+<li>anywhere else: C allocated it, so it is <strong>copied into a new Gort array and freed</strong>;</li>
+<li>a null pointer with length 0 is an empty array; a pointer inside an argument that runs past it, or is not on an element boundary, traps.</li>
+</ul>
+<p>The element type of an array that crosses into C (a variadic parameter such as <code>sources: Wakeup...</code> packs the call's arguments and is not checked) is a number, <code>bool</code>, or a plain struct made only of those (no <code>String</code>, <code>Ref</code>, <code>Array</code>, optional, enum, <code>cleanup()</code> or extern struct): anything else is a compile error (<code>err/extern_array_*.gort</code>). The checker cannot tell the two result cases apart, so an extern result is local only when every array argument is local; otherwise it is as shared as the arguments. Counts do not enter into it; the local/shared distinction matters only for <code>sync</code>.</p>
+<p>A block on the holder never stands in for a block on the array: <code>sync (writes g) { bump(g) }</code> is rejected when <code>bump</code> writes <code>g.xs</code>. So every access to one array, whether direct, through a callee, or through a copied-out handle, takes the array's own lock, and they exclude each other (<code>ok/sync_array_one_lock.gort</code>, <code>err/share_array_holder_block.gort</code>).</p>
+<p>Known gaps: the shared and unshared layouts (the lock is always taken); lock order across separate nested blocks (the 5 s wait timeout traps a deadlock).</p>
+<h3 id="55-owned-fields-owns">5.5 Owned fields: <code>owns</code><a class="headerlink" href="#55-owned-fields-owns" title="Permanent link">&para;</a></h3>
+<p>A field declared <code>owns</code> holds an object or array that only its struct holds, so the struct's lock covers it.</p>
+<div class="highlight"><pre><span></span><code>struct B { n: i64 }
+struct A {
+    owns b: Ref&lt;B&gt;                  // a child object
+    owns xs: Array&lt;i64&gt;             // an array
+    owns items: Array&lt;Ref&lt;B&gt;?&gt;      // an array whose objects are owned too
+    peer: Ref&lt;B&gt;?                   // not owned: shared, locked on its own
+}
+</code></pre></div>
+<p><code>owns</code> is allowed on a <code>Ref&lt;T&gt;</code> of a Gort struct, an <code>Array&lt;T&gt;</code>, or an optional of one; on anything else it is an error (<code>err/owns_bad_type.gort</code>).</p>
+<p><strong>Rules</strong> (all checked):</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Rule</th>
+<th>Test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>store</td>
+<td>what an owned field is given must be new: <code>new</code>, <code>null</code>, or a call that returns a new object. Storing a handle that something else holds is an error, in an assignment or in <code>new A { b: other }</code></td>
+<td><code>err/owns_store_alias.gort</code>, <code>err/owns_literal_alias.gort</code></td>
+</tr>
+<tr>
+<td>use in place</td>
+<td>an owned field is used in place: <code>a.b.n</code>, <code>a.xs[i]</code>, <code>a.xs.length</code>, compared with <code>null</code>, or given to a function that only reads or writes it in place (it never keeps, returns or passes on the handle). It cannot be copied into a variable, stored, returned, captured or sliced</td>
+<td><code>err/owns_copy_out.gort</code>, <code>err/owns_return.gort</code></td>
+</tr>
+<tr>
+<td>cover</td>
+<td><code>sync (writes a)</code> covers <code>a</code> and everything it owns, through owned fields, arrays and the objects in them, at any depth</td>
+<td><code>ok/owns_cover.gort</code></td>
+</tr>
+<tr>
+<td>summaries</td>
+<td>a callee's requirement stops at an owned edge: <code>bump(a)</code> that writes <code>a.b.n</code> through an owned <code>b</code> needs <code>sync (writes a)</code>, not <code>a.b</code></td>
+<td><code>err/owns_caller_needs_owner.gort</code></td>
+</tr>
+<tr>
+<td>no block on the child</td>
+<td>a block naming an owned child (<code>sync (writes a.b)</code>) is not accepted as a lock for it: it would take a lock nobody else takes</td>
+<td><code>err/owns_block_on_child.gort</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Inference (opt-in).</strong> <code>gortc check --owns</code> lists the fields that could be declared <code>owns</code>: every store to them is a new object and every use is in place. <code>--infer-owns</code> goes further and treats those fields as owned without the keyword. It is off by default, because it changes which block is required: a field that qualifies stops accepting a block on the child and needs the owner's. The answer also depends on the whole program, so adding one use that copies the handle out makes the field unowned again and its callers' blocks change with it. The declaration is the stable form; use <code>--owns</code> to find where to write it (<code>tests/infer/</code>).</p>
+<p>The cost is granularity: the whole owned tree is one lock, so two threads cannot work on <code>a.b</code> and <code>a.xs</code> at the same time. A child that two parents must hold is not owned; it keeps the explicit paths of section 5.3. <strong><code>take</code>.</strong> <code>take x.f</code> moves the handle out of a field: the result is the old handle, owned by whoever holds it now, and the field is left holding an empty array (for an <code>Array&lt;T&gt;</code> field) or <code>null</code> (for an optional handle). No count moves. It needs a field of type <code>Array&lt;T&gt;</code> or <code>T?</code>; a plain <code>Ref&lt;T&gt;</code> field cannot be left empty, so <code>take</code> on it is an error (<code>err/take_plain_ref.gort</code>). <code>take</code> is a write of the field, so it needs the owner's block like an assignment. What is taken from an owned field is new in the sense of the store rule: nothing else holds it, so it can be stored into another owned field or put back (<code>ok/take.gort</code>). What is taken from a field that is not owned may be held elsewhere, so storing it into an owned field is still an error (<code>err/take_unowned_stored.gort</code>).</p>
+<p>This is how the prelude's <code>Map</code> grows: <code>rehash</code> does <code>let oldK = take keys</code> (and the same for <code>vals</code>, <code>dead</code>), stores new tables, and re-inserts. With its three arrays <code>owns</code>, a shared map needs only <code>sync (writes m)</code> (<code>ok/owns_map_shared.gort</code>).</p>
+<h3 id="56-spawn-and-publishing">5.6 <code>spawn</code> and publishing<a class="headerlink" href="#56-spawn-and-publishing" title="Permanent link">&para;</a></h3>
+<p><code>spawn f(a, b)</code> evaluates <code>a</code> and <code>b</code> in the spawning function, before the child starts, and gives the child the values; only the callee is looked up in the child. So <code>spawn run(head.copy())</code> copies in the spawner. Literal arguments are left in place. The values are made by <code>let</code> statements placed before the statement that holds the <code>spawn</code>, so a <code>spawn</code> in a <code>while</code> condition or on the right of <code>&amp;&amp;</code> has its arguments evaluated every time that statement starts, not only when the <code>spawn</code> runs (<code>spawn</code> is meant to stand as a statement or call argument).</p>
+<p>A <code>Ref</code> passed to <code>spawn</code>, sent in a message, stored in a global or a non-local object, or captured by a closure that is, is <strong>published</strong>: from then on it is no longer local on any path. A module-level <code>let</code> holds an object published at startup; a module-level <code>var</code> is local to each vthread.</p>
+<h2 id="6-parking-effects-and-fnnopark">6. Parking, effects and <code>fn[nopark]</code><a class="headerlink" href="#6-parking-effects-and-fnnopark" title="Permanent link">&para;</a></h2>
+<p>A function <strong>may park</strong> if it is an <code>extern ... parks</code> function, calls through a plain function value, enters a <code>sync</code> block, or calls a function that may park (a fixpoint over the call graph). <code>--effects</code> lists them.</p>
+<ul>
+<li><code>fn[nopark]</code> asserts a function never parks; the compiler checks it (<code>f is marked nopark but may park: it calls wait</code>).</li>
+<li>The effect is part of a function type: <code>fn[nopark](A): R</code> is a value whose call never parks. A <code>fn[nopark]</code> value goes where a plain function is wanted. The other way is allowed only for a named function or a lambda, which is then checked; an arbitrary plain value is an error.</li>
+<li><code>cleanup()</code> must not park.</li>
+<li>A <code>sync</code> body must not park, though it may call a function that enters a nested block (a nested wait never parks).</li>
+</ul>
+<h2 id="7-aspects-planned-not-implemented">7. Aspects (planned, not implemented)<a class="headerlink" href="#7-aspects-planned-not-implemented" title="Permanent link">&para;</a></h2>
+<p>An <code>aspect</code> holds advice (<code>@before</code>, <code>@after</code>, <code>@afterReturning</code>, <code>@afterThrowing</code>, <code>@around</code>) that the compiler weaves into function executions picked by a fully qualified annotation (<code>@around(@http.traced)</code> matches <code>@http.traced fn f()</code>) or a package/name glob. <code>@around</code> advice is generic in the result type (<code>fn timed&lt;R&gt;(jp: JoinPoint&lt;R&gt;): R</code>), so one advice wraps functions with different return types. There is no runtime cost for a function nothing matches, and <code>gortc --notes</code> lists each woven function. Woven code is checked like any other: advice that may park is rejected on a <code>fn[nopark]</code> target, advice on <code>cleanup()</code> may not park or throw, and advice runs outside the target's <code>sync</code> body. See <a href="../architecture/open-decisions/#d19-aspects-compile-time-weaving">D19</a>.</p>
+<h2 id="8-errors">8. Errors<a class="headerlink" href="#8-errors" title="Permanent link">&para;</a></h2>
+<p>Errors are exceptions, declared with <code>throws</code>. <code>throw Name(args)</code> needs a declared exception (the compiler reports a throw that is not declared as <code>may be thrown here</code>). A function with a result must return on every path (<code>may end without returning a value</code>). This section is thin: the full exception rules are not yet written up here.</p>
+<h2 id="9-keeping-this-page-current">9. Keeping this page current<a class="headerlink" href="#9-keeping-this-page-current" title="Permanent link">&para;</a></h2>
+<p>When a change touches a rule above:</p>
+<ol>
+<li>add or change the test (<code>ok/</code> to show it works, <code>err/</code> with the exact message to show it is rejected);</li>
+<li>change the paragraph here and, if it is a design change, <a href="../sharing/">sharing.md</a> and the row in <a href="../architecture/compiler/">the compiler notes</a>;</li>
+<li>keep the <strong>checked</strong> label only where a test exists.</li>
+</ol>
+<p>Rules the compiler does not enforce yet stay in the <em>Known gaps</em> lines, not in the prose above them.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "toc.follow"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

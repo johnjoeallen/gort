@@ -1,0 +1,2096 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A small compiled language for network servers: C++-style value types, Go-style embedding, reference counting built into the language, and no garbage collector. Designed one measured step at a time">
+      
+      
+      
+        <link rel="canonical" href="https://johnjoeallen.github.io/gort/dev/architecture/ffi-memory-model/">
+      
+      
+        <link rel="prev" href="../dispatch-and-ffi/">
+      
+      
+        <link rel="next" href="../benchmarks/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/logo-mark-light.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>FFI memory model (plan) - Gort</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#ffi-memory-model-plan" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Gort" class="md-header__button md-logo" aria-label="Gort" data-md-component="logo">
+      
+  <img src="../../assets/logo-mark-dark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Gort
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              FFI memory model (plan)
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/johnjoeallen/gort" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    johnjoeallen/gort
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Gort" class="md-nav__button md-logo" aria-label="Gort" data-md-component="logo">
+      
+  <img src="../../assets/logo-mark-dark.svg" alt="logo">
+
+    </a>
+    Gort
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/johnjoeallen/gort" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    johnjoeallen/gort
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The journey
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    The journey
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../journey/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The journey
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../journey/01-why/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Why Gort
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../journey/02-foundations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Measuring the foundations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../journey/03-http/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. An HTTP server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../journey/04-comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Measured Against Go, Java and Rust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../journey/05-mini-redis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. mini-redis
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../journey/06-locks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Locks that park
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language manual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../sharing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sharing and access checking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture: compilation, suspension and modules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../suspension/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Suspension and continuations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../modules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compiled modules and linking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dispatch-and-ffi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dispatch and external code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FFI memory model (plan)
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FFI memory model (plan)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#0-where-the-code-is-today" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0. Where the code is today
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-specification-what-the-language-guarantees" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Specification (what the language guarantees)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Specification (what the language guarantees)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#11-invariants" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.1 Invariants
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#12-extern-contract-proposed-syntax" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.2 Extern contract (proposed syntax)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#13-foreign-domain-types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.3 Foreign domain types
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#14-allocators" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.4 Allocators
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#15-standard-library-surface" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.5 Standard library surface
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-semantic-analysis" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Semantic analysis
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Semantic analysis">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#21-call-site-checks-rules-r1r9-map-to-spec-section-9" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1 Call-site checks (rules R1–R9 map to spec section 9)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#22-takes-on-a-managed-argument" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2 takes on a managed argument
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#23-foreign-ownership-of-nested-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.3 Foreign ownership of nested values
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#24-conditional-transfer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.4 Conditional transfer
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#25-concurrency-and-parksblocking" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.5 Concurrency and parks/blocking
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-code-generation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Code generation
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. Code generation">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#examples-declaration-and-generated-c" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Examples (declaration and generated C)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-wrappers-complex-construction" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Wrappers: complex construction
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-retained-managed-references-phase-5-may-be-cut" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Retained managed references (phase 5, may be cut)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. Retained managed references (phase 5, may be cut)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#51-two-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.1 Two layers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#52-preconditions-the-compiler-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.2 Preconditions the compiler checks
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#53-worked-cases-the-prototype-set" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.3 Worked cases (the prototype set)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-test-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Test plan
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-trust-boundary-to-be-documented-in-spec-52-and-the-manual" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Trust boundary (to be documented in spec 5.2 and the manual)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-phases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Phases
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation plan
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contention budget
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../open-decisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Open decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../compiler/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The compiler
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changes and contradictions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../open-questions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Open questions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../repo-map/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Repository map
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#0-where-the-code-is-today" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0. Where the code is today
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-specification-what-the-language-guarantees" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Specification (what the language guarantees)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Specification (what the language guarantees)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#11-invariants" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.1 Invariants
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#12-extern-contract-proposed-syntax" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.2 Extern contract (proposed syntax)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#13-foreign-domain-types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.3 Foreign domain types
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#14-allocators" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.4 Allocators
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#15-standard-library-surface" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.5 Standard library surface
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-semantic-analysis" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Semantic analysis
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Semantic analysis">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#21-call-site-checks-rules-r1r9-map-to-spec-section-9" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1 Call-site checks (rules R1–R9 map to spec section 9)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#22-takes-on-a-managed-argument" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2 takes on a managed argument
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#23-foreign-ownership-of-nested-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.3 Foreign ownership of nested values
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#24-conditional-transfer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.4 Conditional transfer
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#25-concurrency-and-parksblocking" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.5 Concurrency and parks/blocking
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-code-generation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Code generation
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. Code generation">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#examples-declaration-and-generated-c" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Examples (declaration and generated C)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-wrappers-complex-construction" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Wrappers: complex construction
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-retained-managed-references-phase-5-may-be-cut" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Retained managed references (phase 5, may be cut)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. Retained managed references (phase 5, may be cut)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#51-two-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.1 Two layers
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#52-preconditions-the-compiler-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.2 Preconditions the compiler checks
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#53-worked-cases-the-prototype-set" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.3 Worked cases (the prototype set)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-test-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Test plan
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-trust-boundary-to-be-documented-in-spec-52-and-the-manual" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Trust boundary (to be documented in spec 5.2 and the manual)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-phases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Phases
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="ffi-memory-model-plan">FFI memory model: plan<a class="headerlink" href="#ffi-memory-model-plan" title="Permanent link">&para;</a></h1>
+<p>Status: <strong>plan only</strong>. Branch <code>ffi-memory-model</code>. Nothing here is implemented. Syntax is proposed and marked <strong>Open</strong> where it should be settled against the grammar before coding.</p>
+<p>Related: <a href="../open-decisions/#d18-memory-model-values-handles-chunks-arrays-scopes-and-c-interop">D18</a> (everything passed to C is a copy), <a href="../dispatch-and-ffi/">dispatch-and-ffi</a> (effects, blocking, callbacks), spec 5.2, manual sections on <code>extern</code> arrays and <code>sync</code>.</p>
+<h2 id="0-where-the-code-is-today">0. Where the code is today<a class="headerlink" href="#0-where-the-code-is-today" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>State</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>extern fn</code>, <code>extern parks fn</code>, <code>extern let</code>, <code>extern struct</code>, <code>extern sync struct</code>, <code>extern impl</code>, <code>reads</code>/<code>writes</code> on extern methods</td>
+<td>exist; no per-parameter contract</td>
+<td><code>parser.rs:124-156</code>, <code>ast.rs:190-271</code></td>
+</tr>
+<tr>
+<td>Array parameter to <code>extern fn</code></td>
+<td>passed as <code>(void* data, len)</code>, <strong>borrowed</strong> with a count held to end of statement</td>
+<td><code>codegen.rs:1888-1894</code></td>
+</tr>
+<tr>
+<td>Array result from <code>extern fn</code></td>
+<td><code>gort_xarr</code>; pointer compared with argument blocks to decide alias, view or copy-and-free</td>
+<td>manual, <code>codegen.rs:239</code></td>
+</tr>
+<tr>
+<td>Element types allowed across</td>
+<td>numbers, <code>bool</code>, plain structs of them; checked in sema</td>
+<td><code>err/extern_array_*.gort</code></td>
+</tr>
+<tr>
+<td>Strings, <code>Ref</code> and other handles to C</td>
+<td>copied or rejected per D18, not uniformly checked against a declared contract</td>
+<td>D18 item "everything passed to C is a copy"</td>
+</tr>
+<tr>
+<td>Foreign memory</td>
+<td>none at language level; C-side allocations only reach Gort through the <code>gort_xarr</code> copy</td>
+<td>–</td>
+</tr>
+<tr>
+<td>Share analysis (local vs shared, <code>sync</code> lock modes)</td>
+<td>exists and is the right base for borrow checks</td>
+<td><code>share.rs</code></td>
+</tr>
+</tbody>
+</table>
+<p>Consequences: today the <em>borrow</em> case is implicit and universal for arrays, and the <em>ownership</em> case does not exist. The work is to make both explicit, add the missing domain (foreign memory), and make the checker reject anything the contract does not cover.</p>
+<h2 id="1-specification-what-the-language-guarantees">1. Specification (what the language guarantees)<a class="headerlink" href="#1-specification-what-the-language-guarantees" title="Permanent link">&para;</a></h2>
+<h3 id="11-invariants">1.1 Invariants<a class="headerlink" href="#11-invariants" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>I1.</strong> Only the Gort memory manager destroys a Gort allocation. No contract can make C responsible for freeing one; the compiler has no form that says so.</li>
+<li><strong>I2.</strong> Two domains, distinguished by <strong>static type</strong>, with no runtime flag on managed objects (consistent with sharedness as a compile-time type property): managed (<code>Ref</code>, <code>Array</code>, <code>String</code>, plain structs) and foreign (<code>Foreign&lt;T&gt;</code>, <code>ForeignArray&lt;T&gt;</code>, <code>CPtr</code>, see 1.3).</li>
+<li><strong>I3.</strong> A call to an <code>extern</code> is accepted only if every pointer-carrying parameter, and the result, has a contract (1.2). Missing or insufficient contract is a compile error, not a warning.</li>
+<li><strong>I4.</strong> Conversions between domains are explicit in the contract or in a wrapper; the compiler never silently deep-copies.</li>
+</ul>
+<h3 id="12-extern-contract-proposed-syntax">1.2 Extern contract (proposed syntax)<a class="headerlink" href="#12-extern-contract-proposed-syntax" title="Permanent link">&para;</a></h3>
+<p>Contracts attach to parameters with a small fixed vocabulary in brackets before the type. Defaults are chosen so the existing array bindings keep compiling (<strong>Open</strong>: whether defaults are accepted at all in "strict" packages; see phase 1).</p>
+<div class="highlight"><pre><span></span><code>extern fn crc32(data: [reads] Array&lt;u8&gt;): u32                         // borrow, read-only, no escape
+extern fn fill(buf: [writes] Array&lt;u8&gt;, n: usize): i32                // borrow, mutates in place
+extern fn sendBuf(fd: i32, buf: [takes free=libc] Array&lt;u8&gt;): i32     // C owns a malloc'd copy
+extern fn submit(job: [takes free=jobFree on=ok] Array&lt;u8&gt;): i32 on 0 // takes only if result == 0
+extern fn attach(h: [retains release=detachCb] Ref&lt;Conn&gt;)             // phase 5
+extern fn mk(): [owned free=free] ForeignPtr&lt;Hdr&gt;                     // returned foreign pointer
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Attribute</th>
+<th>Meaning</th>
+<th>Checked how</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>reads</code> / <code>writes</code></td>
+<td>access kind during the call</td>
+<td><code>writes</code> on an immutable or <code>reads</code>-locked object is an error; shared objects need the matching <code>sync</code> mode (<code>share.rs</code>)</td>
+</tr>
+<tr>
+<td><em>(default for a managed pointer)</em> <code>borrows</code></td>
+<td>valid only for the call; C must not free, realloc, retain or return-alias it beyond the declared result form</td>
+<td>no escape in Gort; trust boundary for C (section 7)</td>
+</tr>
+<tr>
+<td><code>bounds=len(p)</code> / <code>bounds=n:param</code> / <code>bounds=const N</code></td>
+<td>accessible element count; default for arrays is the paired length</td>
+<td>codegen emits the length argument; checker verifies the named parameter exists and has integer type</td>
+</tr>
+<tr>
+<td><code>takes free=&lt;dealloc&gt;</code></td>
+<td>ownership of a <strong>foreign copy</strong> passes to C; <code>&lt;dealloc&gt;</code> names the pairing allocator (1.4)</td>
+<td>allocator/dealloc pairing check; Gort's original unaffected</td>
+</tr>
+<tr>
+<td><code>takes ... on=&lt;cond&gt;</code></td>
+<td>conditional transfer: copy is C's iff the return value satisfies <code>&lt;cond&gt;</code> (<code>ok</code> = 0, <code>nonneg</code>, <code>nonnull</code>, <code>nonzero</code>); otherwise Gort frees it</td>
+<td>codegen branches on result; both paths accounted in the static state (2.4)</td>
+</tr>
+<tr>
+<td><code>retains release=&lt;fn&gt;</code></td>
+<td>C keeps the pointer past the call; Gort holds a count until <code>&lt;fn&gt;</code> is called (phase 5)</td>
+<td>see section 5</td>
+</tr>
+<tr>
+<td><code>async</code></td>
+<td>access may continue after return (implies <code>retains</code>)</td>
+<td>rejected unless <code>retains</code> protocol is complete</td>
+</tr>
+<tr>
+<td><code>escapes</code></td>
+<td>pointer may be stored or returned</td>
+<td>on a managed pointer, only legal with <code>retains</code>; otherwise error</td>
+</tr>
+<tr>
+<td><code>frees</code> / <code>reallocs</code></td>
+<td>C may free or reallocate</td>
+<td><strong>legal only on foreign pointer parameters</strong>; on a managed pointer always an error</td>
+</tr>
+<tr>
+<td><code>align=N</code></td>
+<td>required alignment</td>
+<td>checked against the type's layout</td>
+</tr>
+</tbody>
+</table>
+<p>Result contracts: <code>owned free=&lt;dealloc&gt;</code> (caller owns a foreign allocation), <code>borrowed from=&lt;param&gt;</code> (result points into an argument; subsumes the existing <code>gort_xarr</code> alias detection, which then becomes a static decision instead of a runtime pointer comparison, <strong>Open</strong>), <code>static</code> (never freed), <code>copy-in</code> (existing behaviour: C-allocated, copied into a managed array and freed).</p>
+<h3 id="13-foreign-domain-types">1.3 Foreign domain types<a class="headerlink" href="#13-foreign-domain-types" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>Foreign&lt;T&gt;</code>: a uniquely owned pointer to a C-layout <code>T</code> (a plain struct of scalars, nested <code>Foreign</code> fields, and <code>CPtr</code>). Affine: moved, not copied.</li>
+<li><code>ForeignArray&lt;T&gt;</code>: pointer plus length, uniquely owned.</li>
+<li><code>CPtr</code> / <code>CPtr&lt;T&gt;</code>: an unowned, untracked pointer (what C hands back and Gort must not free). Not dereferenceable except in <code>unsafe</code>.</li>
+<li><code>layout struct</code> (<strong>Open</strong> keyword): a struct declared C-compatible. The compiler verifies it: fields are scalars, <code>layout</code> structs, <code>Foreign&lt;T&gt;</code>, or <code>CPtr</code>; no handles, <code>cleanup()</code>, enums with payload or optionals. Size and alignment are computed by sema and asserted in the emitted C with <code>_Static_assert(sizeof(...))</code>, which also catches drift from the C header.</li>
+</ul>
+<p><code>unsafe</code> is the only escape (existing <code>unsafe</code> block); inside it a <code>CPtr</code> can be dereferenced or cast. It is spelled out in every use and does not change the checking of anything outside the block.</p>
+<h3 id="14-allocators">1.4 Allocators<a class="headerlink" href="#14-allocators" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>extern allocator libc { alloc = malloc, realloc = realloc, free = free, aligned = aligned_alloc }
+extern allocator pg   { alloc = palloc, free = pfree }          // library-specific, no realloc
+</code></pre></div>
+<p>An allocator is a named record of C symbols. <code>free=</code> in a contract must name an allocator (or a function declared as that allocator's free). <code>Foreign&lt;T&gt;</code> carries its allocator in its <strong>type</strong> (<code>Foreign&lt;Hdr, libc&gt;</code>), so passing a <code>pg</code> pointer where <code>free=libc</code> is declared is a type error. Aligned allocation uses <code>aligned</code> and requires the matching free; if an allocator has no <code>aligned</code>, an over-aligned type is an error.</p>
+<h3 id="15-standard-library-surface">1.5 Standard library surface<a class="headerlink" href="#15-standard-library-surface" title="Permanent link">&para;</a></h3>
+<p><code>ffi.alloc&lt;T&gt;(a)</code>, <code>ffi.allocArray&lt;T&gt;(a, n)</code>, <code>ffi.fromArray(a, arr)</code> (copy managed to foreign), <code>ffi.toArray(fp)</code> (copy foreign to managed, consuming or borrowing form), <code>ffi.free(fp)</code> (consumes), <code>ffi.release(fp)</code> as scope cleanup, <code>ffi.leak(fp): CPtr</code> (explicit, in <code>unsafe</code>). Field access on <code>Foreign&lt;T&gt;</code> is ordinary dot syntax; nested pointer fields store a moved <code>Foreign&lt;U&gt;</code>, which makes the parent responsible for it (see 2.3).</p>
+<h2 id="2-semantic-analysis">2. Semantic analysis<a class="headerlink" href="#2-semantic-analysis" title="Permanent link">&para;</a></h2>
+<p>New pass <code>ffi.rs</code> between type check and share analysis (needs types; feeds codegen). Facts per extern signature are stored in <code>hir::FnDecl</code> next to <code>borrowed</code>, <code>parks</code>, <code>mode</code>.</p>
+<h3 id="21-call-site-checks-rules-r1r9-map-to-spec-section-9">2.1 Call-site checks (rules R1–R9 map to spec section 9)<a class="headerlink" href="#21-call-site-checks-rules-r1r9-map-to-spec-section-9" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>R1 No direct transfer.</strong> A managed value in a <code>takes</code>, <code>frees</code>, <code>reallocs</code> or <code>escapes</code> position without the copy form is an error. <code>takes</code> on a managed argument means "copy to foreign and transfer the copy".</li>
+<li><strong>R2 Copy eligibility.</strong> Auto-copy requires the argument type to be flat: <code>Array&lt;scalar&gt;</code>, <code>String</code> (NUL-terminated variant chosen by contract <code>cstr</code>), <code>layout</code> struct. A struct with a handle, nested array, <code>Foreign</code>, <code>CPtr</code> or <code>cleanup()</code> field is an error naming the offending field path. No deep-copy mechanism exists; the message points to wrappers (section 4).</li>
+<li><strong>R3 Mutability.</strong> <code>writes</code> on immutable data, or on a <code>reads</code>-locked region, is an error. <code>reads</code>/<code>writes</code> on shared objects must be dominated by the matching <code>sync</code>; the existing <code>extern_needs_sync</code> rules extend to arrays and handles with contracts.</li>
+<li><strong>R4 Borrow window.</strong> A borrow argument's pointer is valid for exactly the call; the generated code holds it (count, or nothing if the share analysis proves a stable owner, reusing <code>handle_stable()</code>).</li>
+<li><strong>R5 No escape from borrow.</strong> A borrowed result (<code>borrowed from=p</code>) may not be stored in a field, returned, or captured by a closure that outlives the statement unless first copied (<code>copy-in</code> form) or the source is proven to outlive it. Reuses the borrow-escape machinery behind <code>err/borrow_escapes.gort</code>.</li>
+<li><strong>R6 Allocator pairing.</strong> <code>free=A</code> requires the transferred or released value's type to carry allocator <code>A</code>.</li>
+<li><strong>R7 Use after transfer / double free.</strong> Dataflow over <code>Foreign&lt;T&gt;</code> locals with states <code>Live | Moved | Freed | MaybeMoved</code>. Any use of a non-<code>Live</code> value, any second free, any exit with a <code>Live</code> value that has no cleanup are errors. A <code>Live</code> value at scope exit is freed automatically (scope cleanup), so leak is not a state to reject; <code>MaybeMoved</code> at a join is an error unless both paths are resolved by a conditional-transfer branch (2.4).</li>
+<li><strong>R8 Undeclared effects.</strong> Any extern with pointer-typed parameter or result lacking a contract is an error in every package (no warning tier). Scalar-only externs need nothing.</li>
+<li><strong>R9 Unsafe visibility.</strong> <code>unsafe</code> blocks touching <code>CPtr</code> are reported by <code>--effects</code>-style listing (<code>--unsafe</code>), so they can be audited.</li>
+</ul>
+<h3 id="22-takes-on-a-managed-argument">2.2 <code>takes</code> on a managed argument<a class="headerlink" href="#22-takes-on-a-managed-argument" title="Permanent link">&para;</a></h3>
+<p>Type-check yields a hidden temp <code>Foreign&lt;T, A&gt;</code> produced by <code>ffi.fromArray</code>; the call moves it; the original is untouched and keeps its count behaviour.</p>
+<h3 id="23-foreign-ownership-of-nested-values">2.3 Foreign ownership of nested values<a class="headerlink" href="#23-foreign-ownership-of-nested-values" title="Permanent link">&para;</a></h3>
+<p>Storing a <code>Foreign&lt;U&gt;</code> into a field of <code>Foreign&lt;T&gt;</code> moves it (parent owns). Freeing the parent without a <code>layout</code> destructor frees only the parent: nested ownership must be released by the wrapper. For structs with owned children, <code>ffi.free</code> requires a <strong>release function</strong> declared with the type (<code>layout struct Msg releases msgRelease</code>), or the compiler rejects an automatic scope free of that type and requires an explicit <code>ffi.freeWith</code>. <strong>Open</strong>: whether to synthesise child frees automatically (cheap, since the fields are statically known).</p>
+<h3 id="24-conditional-transfer">2.4 Conditional transfer<a class="headerlink" href="#24-conditional-transfer" title="Permanent link">&para;</a></h3>
+<p><code>takes on=ok</code> generates <code>r = f(copy,...); if (r != 0) free_A(copy);</code> and the checker treats <code>copy</code> as <code>Moved</code> on the success edge and <code>Freed</code> on the failure edge. The user never sees the copy in the managed-argument form; it exists only for foreign values the user passes explicitly, where <code>Foreign</code> locals follow the same edge rule: after <code>if (submit(fp) == 0) {...} else {...}</code> <code>fp</code> is <code>Moved</code> in the first and <code>Live</code> (still owned by Gort) in the second.</p>
+<h3 id="25-concurrency-and-parksblocking">2.5 Concurrency and <code>parks</code>/<code>blocking</code><a class="headerlink" href="#25-concurrency-and-parksblocking" title="Permanent link">&para;</a></h3>
+<ul>
+<li>A borrow across a <code>blocking</code> call (pool-thread hop) needs the argument to stay valid and unlocked-for-moves during the park: arguments become frame-resident and carry a count for the park, as noted in dispatch-and-ffi. A <code>reads</code>/<code>writes</code> lock held by the caller is kept for the duration, so a blocking call with a <code>writes</code> contract on a shared object holds that object's lock while parked. <strong>Open</strong>: a diagnostic warning for long holds; not a safety issue.</li>
+<li><code>async</code>/<code>retains</code> cross-thread callbacks: section 5.</li>
+</ul>
+<h2 id="3-code-generation">3. Code generation<a class="headerlink" href="#3-code-generation" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Mechanism</th>
+<th>Generated C</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Borrow <code>reads</code>/<code>writes</code> array</td>
+<td><code>f((void*)h-&gt;data, h-&gt;len)</code> as now; a count taken only if the owner is not proven stable; lock <code>sync</code> taken by the existing codegen when shared</td>
+</tr>
+<tr>
+<td>Borrow struct (<code>layout</code>)</td>
+<td><code>f(&amp;h-&gt;body)</code> after an alignment/size <code>_Static_assert</code></td>
+</tr>
+<tr>
+<td><code>takes</code> flat array</td>
+<td><code>T *c = A_alloc(n*sizeof(T)); memcpy(c, h-&gt;data, n*sizeof(T)); r = f(c, n);</code> plus <code>if (r cond) A_free(c);</code> for conditional</td>
+</tr>
+<tr>
+<td><code>String</code> to <code>cstr</code></td>
+<td><code>char *c = A_alloc(len+1); memcpy; c[len]=0;</code> (same as D18 today)</td>
+</tr>
+<tr>
+<td><code>Foreign&lt;T,A&gt;</code> local</td>
+<td>plain <code>T *</code>; scope-exit cleanup <code>if (p) A_free(p);</code> generated from the R7 state: removed when state is statically <code>Moved</code>, guarded by a null-on-move store when <code>MaybeMoved</code> was resolved dynamically</td>
+</tr>
+<tr>
+<td><code>ForeignArray&lt;T&gt;</code></td>
+<td><code>struct { T *p; size_t n; }</code></td>
+</tr>
+<tr>
+<td>Move</td>
+<td>the source variable is set to <code>NULL</code> only if its state at a later join needs a runtime guard; otherwise no store</td>
+</tr>
+<tr>
+<td><code>owned free=A</code> result</td>
+<td><code>Foreign&lt;T,A&gt; r = f(...)</code>; scope cleanup as above; a null result of a non-optional contract throws or traps (<strong>Open</strong>)</td>
+</tr>
+<tr>
+<td><code>copy-in</code> result</td>
+<td>existing <code>gort_xarr</code> path</td>
+</tr>
+<tr>
+<td><code>borrowed from=p</code> result</td>
+<td>view of <code>p</code> computed statically; the runtime pointer-range check is retained only for <code>gort_xarr</code> bindings that predate contracts</td>
+</tr>
+<tr>
+<td><code>retains</code></td>
+<td>section 5</td>
+</tr>
+</tbody>
+</table>
+<p>No new runtime metadata on managed objects. Foreign pointers are plain C pointers.</p>
+<h3 id="examples-declaration-and-generated-c">Examples (declaration and generated C)<a class="headerlink" href="#examples-declaration-and-generated-c" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>extern allocator libc { alloc = malloc, free = free, aligned = aligned_alloc }
+extern fn writeOwned(fd: i32, buf: [takes free=libc on=nonneg, cstr=false] Array&lt;u8&gt;): i64
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="kt">int64_t</span><span class="w"> </span><span class="nf">g_writeOwned_call</span><span class="p">(</span><span class="kt">int32_t</span><span class="w"> </span><span class="n">fd</span><span class="p">,</span><span class="w"> </span><span class="n">gort_arr_u8</span><span class="w"> </span><span class="o">*</span><span class="n">buf</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kt">uint8_t</span><span class="w"> </span><span class="o">*</span><span class="n">c</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">malloc</span><span class="p">(</span><span class="n">buf</span><span class="o">-&gt;</span><span class="n">len</span><span class="p">);</span><span class="w">            </span><span class="cm">/* checked: size/alignment of u8 */</span>
+<span class="w">    </span><span class="n">memcpy</span><span class="p">(</span><span class="n">c</span><span class="p">,</span><span class="w"> </span><span class="n">buf</span><span class="o">-&gt;</span><span class="n">data</span><span class="p">,</span><span class="w"> </span><span class="n">buf</span><span class="o">-&gt;</span><span class="n">len</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">int64_t</span><span class="w"> </span><span class="n">r</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">writeOwned</span><span class="p">(</span><span class="n">fd</span><span class="p">,</span><span class="w"> </span><span class="n">c</span><span class="p">,</span><span class="w"> </span><span class="n">buf</span><span class="o">-&gt;</span><span class="n">len</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">r</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="n">free</span><span class="p">(</span><span class="n">c</span><span class="p">);</span><span class="w">                        </span><span class="cm">/* conditional transfer */</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">r</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>layout struct Hdr { magic: u32, len: u32 }
+extern fn parse(h: [reads] Hdr): i32            // borrow of a layout struct
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="k">_Static_assert</span><span class="p">(</span><span class="k">sizeof</span><span class="p">(</span><span class="n">G_Hdr</span><span class="p">)</span><span class="o">==</span><span class="mi">8</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="k">_Alignof</span><span class="p">(</span><span class="n">G_Hdr</span><span class="p">)</span><span class="o">==</span><span class="mi">4</span><span class="p">,</span><span class="w"> </span><span class="s">"Hdr layout"</span><span class="p">);</span>
+<span class="n">parse</span><span class="p">(</span><span class="o">&amp;</span><span class="n">h</span><span class="o">-&gt;</span><span class="n">body</span><span class="p">);</span><span class="w">                               </span><span class="cm">/* no copy */</span>
+</code></pre></div></p>
+<h2 id="4-wrappers-complex-construction">4. Wrappers: complex construction<a class="headerlink" href="#4-wrappers-complex-construction" title="Permanent link">&para;</a></h2>
+<p><div class="highlight"><pre><span></span><code>layout struct Node { v: i32, next: Foreign&lt;Node, libc&gt;? }
+extern fn listSubmit(head: [takes free=listFree] Foreign&lt;Node, libc&gt;): i32
+
+fn submitAll(xs: Array&lt;i32&gt;): bool {
+    var head: Foreign&lt;Node, libc&gt;? = null
+    for i in xs.len-1 .. 0 {                   // build back to front
+        n = ffi.alloc&lt;Node&gt;(libc)
+        n.v = xs[i]
+        n.next = move head                       // parent owns child; `head` is Moved
+        head = n
+    }
+    return listSubmit(head!) == 0               // Moved on success; scope cleanup frees on failure
+}
+</code></pre></div>
+The same R7 dataflow validates this: <code>n</code> moved into <code>head</code>, <code>head</code> moved into the call, on failure the original is freed by <code>listFree</code> semantics (declared). Returned foreign structures are converted by <code>ffi.toArray</code>/a hand-written reader and then released with their <code>free=</code> function. Callback-bearing structs (function pointers) are <code>CPtr</code> fields set in <code>unsafe</code>, with a documented contract (section 5.3).</p>
+<h2 id="5-retained-managed-references-phase-5-may-be-cut">5. Retained managed references (phase 5, may be cut)<a class="headerlink" href="#5-retained-managed-references-phase-5-may-be-cut" title="Permanent link">&para;</a></h2>
+<p>Goal: C keeps a Gort pointer after the call and the API guarantees a point at which it has finished with it (a completion or destructor callback, or an unregister call that waits out in-flight uses). That release point comes <strong>from the C API, not from Gort</strong>.</p>
+<h3 id="51-two-layers">5.1 Two layers<a class="headerlink" href="#51-two-layers" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Unsafe layer (the primitive).</strong> <code>unsafe ffi.retain(ref): RetainToken</code> takes an extra strong count before the call and yields an opaque token; <code>unsafe ffi.unref(token)</code> drops it. The extra count keeps the object alive even after the last ordinary Gort reference leaves scope. <code>unref</code> is unsafe because calling it early or twice frees memory C still uses or touches freed memory. Only a binding wrapper may call either; the wrapper states the API's guarantee in a comment the audit listing (<code>--unsafe</code>) prints.</li>
+<li><strong>Safe layer (the contract).</strong> The binding author writes the wrapper once; callers see an ordinary function. For the common shape, <code>retains release=&lt;fn&gt;</code> is sugar for the wrapper: the call site retains, passes the token as the C <code>void *ud</code>, and the exported <code>&lt;fn&gt;</code> (called by C exactly once) performs the <code>unref</code>. Callers cannot reach the token.</li>
+</ul>
+<p>The token is affine inside the wrapper (same move rules as <code>Foreign</code>, R7): a second <code>unref</code>, a use after <code>unref</code>, or a path out of the wrapper that neither passes the token to C nor unrefs it is a compile error. That catches the double-release and leak cases on the Gort side; whether C calls the release once is the trust boundary.</p>
+<h3 id="52-preconditions-the-compiler-checks">5.2 Preconditions the compiler checks<a class="headerlink" href="#52-preconditions-the-compiler-checks" title="Permanent link">&para;</a></h3>
+<ul>
+<li>The target is a counted type. A scope-owned bare body is auto-promoted with the existing warning (existing borrow auto-promotion); <code>retain</code> of a promoted object is allowed.</li>
+<li>A release function or unref site exists with the right signature, and the token reaches C only through a <code>retains</code> parameter or <code>ud</code>-style <code>CPtr</code> argument.</li>
+<li>Access C makes after return is <code>reads</code>-only unless the type is <code>extern sync</code> or the contract declares a lock protocol (<code>locks=&lt;fn&gt;</code>). Unshared types cannot be accessed from foreign threads; the checker rejects <code>async</code> on them.</li>
+<li>Callbacks on foreign threads may call only <code>Never</code>, non-<code>sync</code> functions (existing callback rule); the release function uses an atomic decrement on shared types.</li>
+<li>Reject, as errors, when no release point exists, when the type is unshared but accessed asynchronously, or when a callback must park.</li>
+</ul>
+<h3 id="53-worked-cases-the-prototype-set">5.3 Worked cases (the prototype set)<a class="headerlink" href="#53-worked-cases-the-prototype-set" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Library</th>
+<th>C contract</th>
+<th>Binding</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>libcurl <code>CURLOPT_COPYPOSTFIELDS</code></td>
+<td>libcurl copies the body</td>
+<td>safe <code>reads</code> borrow; caller may release its buffer at once</td>
+</tr>
+<tr>
+<td>libcurl <code>CURLOPT_POSTFIELDS</code></td>
+<td>libcurl keeps the pointer until the transfer ends</td>
+<td>wrapper retains; unref at the easy-handle cleanup or after <code>curl_easy_perform</code> returns</td>
+</tr>
+<tr>
+<td>SQLite <code>sqlite3_bind_blob(..., SQLITE_TRANSIENT)</code></td>
+<td>SQLite copies</td>
+<td>borrow, <code>reads</code></td>
+</tr>
+<tr>
+<td>SQLite <code>sqlite3_bind_blob(..., destructor)</code></td>
+<td>SQLite retains and calls <code>destructor(p)</code> when done</td>
+<td><code>retains release=&lt;exported unref fn&gt;</code></td>
+</tr>
+<tr>
+<td>SQLite <code>SQLITE_STATIC</code></td>
+<td>caller guarantees lifetime until the statement finishes</td>
+<td><strong>not</strong> offered as a safe binding; only via the unsafe layer with the lifetime stated by the wrapper</td>
+</tr>
+</tbody>
+</table>
+<h2 id="6-test-plan">6. Test plan<a class="headerlink" href="#6-test-plan" title="Permanent link">&para;</a></h2>
+<p>Tests live in the existing harness (<code>gortc/tests/{ok,err,trap,warn}</code>, run by <code>tests/run.rs</code>; C-side fixtures beside them).</p>
+<p>Positive (<code>ok/</code>): <code>ffi_borrow_read</code>, <code>ffi_borrow_write_shared_sync</code>, <code>ffi_take_copy_array</code>, <code>ffi_take_cstr</code>, <code>ffi_take_conditional_success</code>, <code>ffi_take_conditional_failure</code> (checks the copy is freed, via a counting allocator in the C fixture), <code>ffi_layout_struct</code>, <code>ffi_alloc_free_scope</code>, <code>ffi_nested_build_and_submit</code>, <code>ffi_aligned_alloc</code>, <code>ffi_custom_allocator_pair</code>, <code>ffi_toarray_from_owned_result</code>, <code>ffi_borrowed_result_view</code>.</p>
+<p>Negative (<code>err/</code>): <code>ffi_no_contract</code>, <code>ffi_takes_managed_direct</code>, <code>ffi_frees_on_managed</code>, <code>ffi_copy_struct_with_ref</code>, <code>ffi_copy_struct_with_array_field</code>, <code>ffi_write_to_immutable</code>, <code>ffi_write_shared_no_sync</code>, <code>ffi_borrow_escapes_to_field</code>, <code>ffi_borrow_returned</code>, <code>ffi_use_after_move</code>, <code>ffi_double_free</code>, <code>ffi_alloc_dealloc_mismatch</code>, <code>ffi_maybe_moved_at_join</code>, <code>ffi_retain_unshared</code>, <code>ffi_retain_no_release</code>, <code>ffi_unref_twice</code>, <code>ffi_unref_after_release</code>, <code>ffi_retain_token_leaks</code>, <code>ffi_retain_outside_unsafe</code>, <code>ffi_async_without_retains</code>, <code>ffi_unsafe_not_marked</code>. Each has an expected message substring, as the existing harness does.</p>
+<p>Positive retention tests: <code>ffi_retain_release_callback</code>, <code>ffi_retain_outlives_last_ref</code> (the last Gort reference is dropped before the callback fires; the counting fixture checks the object is freed exactly once, after it).</p>
+<p>Prototype programs (phase 6; they demonstrate the model rather than test one rule): the shared counter (write <code>sync</code> covers read-modify-write; a read snapshot of an integer outlives the block; a copied reference needs <code>sync</code> again; a lock-dependent reference cannot leave the block; access outside <code>sync</code> is a compile error), a curl binding (copy case, then retained <code>POSTFIELDS</code>), and a SQLite binding (transient, destructor, and statement lifetime). Bindings may be drafted from headers and docs, but review and tests are driven by the documented ownership, error and cleanup paths.</p>
+<p>Trap/run: <code>trap/ffi_null_owned_result</code>, a leak check that runs the generated C under a counting allocator and asserts balance for every <code>ok</code> test, plus ASan/UBSan for the fixtures.</p>
+<h2 id="7-trust-boundary-to-be-documented-in-spec-52-and-the-manual">7. Trust boundary (to be documented in spec 5.2 and the manual)<a class="headerlink" href="#7-trust-boundary-to-be-documented-in-spec-52-and-the-manual" title="Permanent link">&para;</a></h2>
+<p>The compiler enforces only the Gort side. It <strong>cannot</strong> detect that C code: frees or reallocates a borrowed pointer; keeps a pointer beyond a borrow; reads or writes beyond <code>bounds</code>; violates <code>reads</code> (writes) or locks; uses the wrong deallocator internally; calls back on a foreign thread into non-<code>Never</code> code; or lies about conditional transfer. A wrong contract is memory-unsafe exactly as a wrong <code>unsafe</code> block is. Mitigations that exist: contracts are machine-readable and reviewable in one place; <code>--unsafe</code> and a contract listing for audit; debug builds (optional) may poison the borrow, run ASan, and wrap allocations in guard pages; the standard-library bindings are the only contracts shipped as trusted.</p>
+<p>Remaining limitations: nested pointer layouts are not verifiable by Gort; the <code>takes</code>-on-success convention covers return-value conditions only (not out-parameters, <strong>Open</strong>); <code>Foreign</code> is affine but C aliasing of its pointer after transfer is invisible; allocator mismatch inside C is invisible.</p>
+<h2 id="8-phases">8. Phases<a class="headerlink" href="#8-phases" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Deliverable</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>This plan, spec 5.2 rewrite, decisions D19 draft; settle syntax <strong>Opens</strong> against <code>parser.rs</code></td>
+<td>docs only</td>
+</tr>
+<tr>
+<td>1</td>
+<td>Parameter attribute syntax; contracts in <code>ast</code>/<code>hir</code>; R3, R8 for existing array and handle externs; all existing <code>extern</code> bindings in <code>gort/</code> annotated; defaults fixed so current tests pass</td>
+<td>no codegen change besides carrying the data</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>layout struct</code> verification; <code>takes</code> on flat arrays and <code>cstr</code>; allocator declarations and pairing (R1, R2, R6); conditional transfer for managed arguments</td>
+<td>codegen copy path; counting allocator fixture</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>Foreign&lt;T,A&gt;</code>, <code>ForeignArray</code>, <code>ffi</code> stdlib, R7 dataflow, scope cleanup, <code>owned</code> results</td>
+<td>new <code>ffi.rs</code> pass; wrappers become possible</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>borrowed from=</code> statically; replace runtime <code>gort_xarr</code> range check where contracted; R5 escape rule on foreign results; <code>--unsafe</code> audit listing</td>
+<td>removes runtime check cost</td>
+</tr>
+<tr>
+<td>5</td>
+<td>unsafe <code>ffi.retain</code>/<code>ffi.unref</code> with affine tokens; <code>retains release=</code> sugar; <code>async</code> and foreign-thread rules; likely restricted to shared types</td>
+<td>may be cut</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Port <code>gort/redis</code> and <code>gort/http</code> bindings to the contracts; curl and SQLite prototype bindings; counter demo against its Rust <code>Arc&lt;RwLock&gt;</code> equivalent; ASan/leak CI over <code>ok/</code></td>
+<td>proof on real libraries</td>
+</tr>
+</tbody>
+</table>
+<p>Open items to resolve before phase 1: attribute spelling vs placement (before the type vs after the parameter list), whether <code>layout struct</code> is a keyword or an attribute, default contract for existing bindings, and whether child frees are synthesised (2.3).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "toc.follow"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

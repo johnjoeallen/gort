@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/logo-mark-light.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -53,7 +53,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -544,6 +544,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language manual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../sharing/" class="md-nav__link">
         
   
@@ -586,10 +613,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
         
           
-          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
             
   
   
@@ -607,8 +634,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_4">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -845,6 +872,34 @@
   
   
     <li class="md-nav__item">
+      <a href="ffi-memory-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FFI memory model (plan)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="benchmarks/" class="md-nav__link">
         
   
@@ -873,6 +928,34 @@
   
   
     <li class="md-nav__item">
+      <a href="contention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contention budget
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="open-decisions/" class="md-nav__link">
         
   
@@ -881,6 +964,34 @@
     
   
     Open decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="compiler/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The compiler
   
 
     
@@ -1118,7 +1229,7 @@
 
 
 <h1 id="architecture-compilation-suspension-and-modules">Architecture: compilation, suspension and modules<a class="headerlink" href="#architecture-compilation-suspension-and-modules" title="Permanent link">&para;</a></h1>
-<p>This section extends <a href="https://github.com/johnjoeallen/gort/blob/main/gort-design.md"><code>gort-design.md</code></a> (sections 5, 6 and 14). It is a design update, not an implementation plan for the compiler to start tomorrow. There is still no compiler: the C in <code>c/</code> is hand-written to look like compiler output.</p>
+<p>This section extends <a href="https://github.com/johnjoeallen/gort/blob/main/gort-design.md"><code>gort-design.md</code></a> (sections 5, 6 and 14). It is a design update, not an implementation plan for the compiler to start tomorrow. The compiler has only begun: slice 0 (<code>gortc/</code>, see <a href="compiler/">the compiler</a>) covers a subset and the memory model, with no parking yet, so the C in <code>c/</code> is still hand-written to look like compiler output.</p>
 <table>
 <thead>
 <tr>
@@ -1148,8 +1259,16 @@
 <td>How Gort is compared with Go and Java virtual threads, and with Rust async as a reference ceiling</td>
 </tr>
 <tr>
+<td><a href="contention/">Contention budget</a></td>
+<td>When the choice of lock for shared state matters: lock ceilings, pools, worked examples</td>
+</tr>
+<tr>
 <td><a href="open-decisions/">Open decisions</a></td>
 <td>Unresolved questions, alternatives, recommended direction</td>
+</tr>
+<tr>
+<td><a href="compiler/">The compiler</a></td>
+<td>What is built (slice 0), the choices made, the next slices</td>
 </tr>
 <tr>
 <td><a href="changes/">Changes and contradictions</a></td>
@@ -1355,7 +1474,7 @@ Executable
       <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "toc.follow"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
     
     
-      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

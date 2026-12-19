@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/logo-mark-light.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -53,7 +53,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -544,6 +544,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language manual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../sharing/" class="md-nav__link">
         
   
@@ -584,10 +611,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
         
           
-          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
             
   
   
@@ -605,8 +632,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -735,6 +762,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../architecture/ffi-memory-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FFI memory model (plan)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../architecture/benchmarks/" class="md-nav__link">
         
   
@@ -763,6 +818,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../architecture/contention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contention budget
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../architecture/open-decisions/" class="md-nav__link">
         
   
@@ -771,6 +854,34 @@
     
   
     Open decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/compiler/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The compiler
   
 
     
@@ -972,7 +1083,7 @@
 </tr>
 <tr>
 <td>Per-type arenas, no compaction</td>
-<td>Segregates lifetimes; addresses stay stable, which the lock order relies on.</td>
+<td>Segregates lifetimes and keeps addresses stable. The lock order no longer depends on that: it uses a lock id.</td>
 </tr>
 <tr>
 <td>Chunk epochs in resident chunk headers</td>
@@ -991,16 +1102,16 @@
 <td>It runs on every exit path, including unwinding.</td>
 </tr>
 <tr>
-<td><code>sync</code>/<code>mutate</code> acquisition parks, FIFO</td>
-<td>Fairness, and workers keep running other vthreads.</td>
+<td><code>sync</code> acquisition parks, FIFO queue, wake-and-retry, 1 ms bound on overtaking</td>
+<td>Fairness without handing the lock to a descheduled vthread; workers keep running other vthreads.</td>
 </tr>
 <tr>
 <td>Spin briefly before parking</td>
 <td>Pure parking lost up to 75% of throughput under mixed load.</td>
 </tr>
 <tr>
-<td>Multi-object heads acquire all-or-nothing</td>
-<td>Mis-ordered heads cannot deadlock.</td>
+<td>Multi-object heads acquire all-or-nothing, in ascending lock id (a 64-bit id in each shared control block, fixed for the object's life, not its address)</td>
+<td>Mis-ordered heads cannot deadlock; ids survive a move, addresses do not. Waiting for a held lock resolves without a timeout (no cycle among heads); release-and-retry exists to avoid holding locks while waiting, not to break deadlock.</td>
 </tr>
 <tr>
 <td>Default slow-subscriber policy: <code>Disconnect</code></td>
@@ -1039,15 +1150,15 @@
 <td>Termination is undecidable; the class is kept out of the contract hash so loop changes never force rebuilds.</td>
 </tr>
 <tr>
-<td>One <code>Ref&lt;T&gt;</code>; sharing is inferred, not declared. <code>sync</code>/<code>mutate</code> required where the object is not provably local and the field is mutable; no-ops on unshared objects</td>
-<td>Programmer never decides what is shared; a missing or too-weak block is a compile error; layout and behaviour do not depend on other modules. Cost of per-instance flag still to measure.</td>
+<td>One <code>Ref&lt;T&gt;</code>; sharedness is a compile-time property fixed at construction, stated in the handle's type (<code>shared T</code>, <code>ref T</code>; <code>new</code> takes it from its expected type) and, for an untyped <code>let</code>, inferred from escape (<code>spawn</code>, message, global, non-local store, capture). <code>String</code> is always atomic. Two C layouts: plain count and no lock, or atomic count and a reader-writer lock; no run-time flag, no promotion. A <code>sync</code> block is required where the object is not provably local and the field is mutable, and compiles to nothing on an unshared type</td>
+<td>Zero cost for unshared objects; a missing or too-weak block, or storing an unshared object into a shared one, is a compile error. Open: how often inference over-approximates, and generic containers over both kinds.</td>
 </tr>
 <tr>
 <td>Java folder convention: a package is a folder, every file declares <code>package path.to.folder</code>, a package compiles to one <code>.smod</code>, imports name packages, and the package default attribute is repeated on the package line of every file (no special file)</td>
 <td>A unit for module compilation, visibility and the <code>[yield]</code>/<code>[noyield]</code>/<code>[nopark]</code> default. The details are open (D14).</td>
 </tr>
 <tr>
-<td>Growable containers sit behind a non-moving header; references into them are <code>(header, offset)</code>, a raw address exists only in a deref window (<code>sync</code>/<code>mutate</code>, or until the next may-grow call or park)</td>
+<td>Growable containers sit behind a non-moving header; references into them are <code>(header, offset)</code>, a raw address exists only in a deref window (<code>sync</code>, or until the next may-grow call or park)</td>
 <td>Relocation cannot invalidate a reference, and no error is needed. Direction (D15); micro-benchmark B14 shows no visible per-access cost, real window frequency unmeasured.</td>
 </tr>
 <tr>
@@ -1059,8 +1170,16 @@
 <td>Keeps a <code>Ref</code> a direct address and flat arrays flat, with one rule for ownership. Open: whether a lock on an owner covers the objects it holds, counted or owned arrays, closed-world dispatch summaries.</td>
 </tr>
 <tr>
+<td>Direction: v1 shared containers use the <code>sync</code> lock with counted reads, striped by default; borrowed reads with hazard pointers are kept in reserve</td>
+<td>A lock is free until acquisitions on one lock near a ceiling of about 3-6M/s; pools keep database-bound services under 10% of it. Hit paths and in-memory services can reach it, and striping fixes the measured cases. Borrowed reads can be adopted later with no source change because escaping borrows are auto-promoted. See <a href="../architecture/contention/">contention budget</a>.</td>
+</tr>
+<tr>
 <td>C stays the backend</td>
 <td>Under the module architecture too.</td>
+</tr>
+<tr>
+<td>Direction (D19): AOP is compile-time weaving of <code>@before</code>/<code>@after</code>/<code>@around</code> advice around function executions, matched by annotation or package/name glob; no proxies, no reflection, no pointcut language in v1</td>
+<td>Zero cost when unused, covers plain functions, and the woven code passes the same effect, <code>throws</code>, <code>sync</code> and borrow checks. Advice runs outside the target's <code>sync</code> body. Open: cross-package advice and the contract hash.</td>
 </tr>
 <tr>
 <td>Gort source and C live in separate folders</td>
@@ -1126,7 +1245,7 @@
       <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "toc.follow"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
     
     
-      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

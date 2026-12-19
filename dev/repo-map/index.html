@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../assets/logo-mark-light.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -51,7 +51,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -542,6 +542,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language manual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../sharing/" class="md-nav__link">
         
   
@@ -582,10 +609,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
         
           
-          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
             
   
   
@@ -603,8 +630,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -733,6 +760,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../architecture/ffi-memory-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FFI memory model (plan)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../architecture/benchmarks/" class="md-nav__link">
         
   
@@ -761,6 +816,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../architecture/contention/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contention budget
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../architecture/open-decisions/" class="md-nav__link">
         
   
@@ -769,6 +852,34 @@
     
   
     Open decisions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/compiler/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The compiler
   
 
     
@@ -948,14 +1059,17 @@
 
 <h1 id="repository-map">Repository map<a class="headerlink" href="#repository-map" title="Permanent link">&para;</a></h1>
 <div class="highlight"><pre><span></span><code>gort-design.md     the design specification
-gort/                Gort source only; every file starts with `package folder.path` (runtime, http, http.styles.cpp, redis, experiments)
+gortc/               the compiler (Rust): src/ (lexer, parser, sema, share, weave, codegen, prelude.gort, gort_rt0.h), rt/posix.c, tests/{ok,err,trap,warn,infer,aspect}
+gort/                Gort source only; every file starts with `package folder.path` (runtime, http, http.styles.cpp, redis, experiments, feed)
   runtime/             runtime interface and the parts writable in Gort
+  http-mini/ http-mid/ smaller HTTP samples that type-check (and run, with rt/posix.c) under gortc
+  feed/                feed-service sample and its benchmark
   http/                HTTP library (store.gort holds the process-wide state the handlers use) and server.gort; styles/{cpp,java,mixed}/server.gort are the same server in three syntax styles
   redis/               mini-redis library and server.gort
   experiments/         handler classification study
 c/
   runtime/             hand-written runtime (rt*.h)
-  generated/           stand-ins for compiler output: http/, redis/
+  generated/           hand-written stand-ins for compiler output: http/, redis/
 bench/
   http/  redis/        build scripts, tests, load generators
   c/ rust/ go/ java/   micro-benchmarks and comparators
@@ -963,7 +1077,7 @@ bench/
 tools/               gort2html.py, camel.py
 docs/                this site; docs/architecture/ holds compilation, suspension and module design
 </code></pre></div>
-<p>Run a server's tests with <code>cd bench/http &amp;&amp; ./build.sh &amp;&amp; ./run_tests.sh</code>, and the same in <code>bench/redis</code>.</p>
+<p>Build the compiler with <code>cd gortc &amp;&amp; cargo build --release</code>; <code>cargo test</code> runs its test programs. Run a server's tests with <code>cd bench/http &amp;&amp; ./build.sh &amp;&amp; ./run_tests.sh</code>, and the same in <code>bench/redis</code>.</p>
 
 
 
@@ -1022,7 +1136,7 @@ docs/                this site; docs/architecture/ holds compilation, suspension
       <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy", "toc.follow"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
     
     
-      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>
