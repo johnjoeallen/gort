@@ -368,3 +368,54 @@ fn treeCheck(depth: usize): i64 {
 | 2 | Rules 2, 3, 5: sharedness, internal-ref escape, conversions, using `escapes()` and the borrowed table; diagnostics | 2 days |
 | 3 | Runtime (region, chunks, cache) and codegen (holds, internal stores, the same-region check, scope exit, leak check) | 3 days |
 | 4 | Tests (`tests/ok`, `tests/err`, ASan), `bintrees` and `http-mid` request-data benchmarks, docs | 1-2 days |
+
+## D21. Secured blocks: confined allocation, wiped on exit
+
+*Status: proposal. Nothing is built, and none of the rules below is decided.*
+
+**Problem.** Keys, passwords and the strings built from them stay in freed heap memory until something else overwrites it, and any code can keep a handle to them. A program needs a way to say that what it allocates while handling a secret does not survive the handling.
+
+**Idea.** A `secured { }` block has a private arena for every allocation made in its dynamic extent. No handle to anything in it can leave the block, and the arena is zeroed on every exit path.
+
+```
+var ok = false
+secured {
+    let key = loadKey(path)          // allocated in the block's private arena
+    let msg = prefix + user          // so is this concatenation
+    ok = verify(key, msg, sig)       // a bool may leave
+}                                    // arena zeroed here
+```
+
+**Guarantee.** No heap memory allocated by Gort in the block survives it unwiped. The limits are listed below.
+
+**Against D20.** A region keeps itself alive while any hold remains. A secured block must instead reject an escape at compile time, so that the wipe at the closing brace always happens. Handles to arena objects therefore need no count that could delay it.
+
+**Rules the compiler would enforce.**
+1. **One private arena for everything:** objects, arrays, array headers and strings. No size-class pool or free list is shared with the rest of the program. Literals are permanent and are not treated as secrets.
+2. **No handle made inside outlives the block.** It cannot be returned, stored outside, captured by `spawn` or carried out in an exception.
+3. **Outer state is read-only inside.** Scalars can be assigned out. Anything larger goes through an explicit `reveal(x)`, which copies it out, so every exit of data can be searched for.
+4. **Callees are covered.** Each function has an inferred "confinable" effect, like may-park: it stores no handle into a global or cache, does not `spawn`, and calls no C that keeps a pointer. Function types and interfaces declare it, as `fn[nopark]` does.
+5. **C functions may only borrow.** In terms of the [FFI memory model](ffi-memory-model.md) contracts, `borrows` is allowed; `takes`, `retains`, `escapes` and `async` are rejected. A NUL-terminated or marshalling copy comes from the arena. Gort cannot check that C keeps this promise (C strings and arrays are plain bytes to it).
+
+**What the runtime must do.**
+- Wipe with `explicit_bzero` or `memset_explicit`: the C compiler may delete a plain `memset` before a free.
+- Keep every intermediate copy in the arena. Array growth leaves the old run behind, which is fine there. The JSON parser in `gort_rt0.h` uses its own `malloc`/`realloc` scratch buffer and would have to be routed to the arena and wiped.
+- Track the current arena per vthread, not per OS thread, so that a block can park.
+- Wipe on unwinding as on a normal exit. A trap ends the process without unwinding, so it needs its own handling or an explicit exclusion.
+
+**Not promised.**
+- **Stack and registers:** scalars and inline structs live there. Scrubbing the stack on exit is possible, but C gives no firm guarantee about spilled copies.
+- **Data from outside:** a secret already held in an outer `String` is not erased. It has to be read inside the block.
+- **Copies beyond Gort:** kernel buffers, a C library's own buffers, swap and core dumps. `mlock` and `MADV_DONTDUMP` on the arena cover the last two for arena memory.
+- **Deliberate leaks:** code can copy a secret out one scalar at a time. The block protects against accidents and leftover memory, not against a hostile author.
+
+**Alternatives.**
+- *A secret string type wiped on release.* Smaller, but concatenation, parsing and callee temporaries still make ordinary copies.
+- *Reuse D20 regions and wipe when the last hold goes.* A stray hold delays the wipe without limit, and regions hold no strings or arrays.
+- *Zero every freed block everywhere.* No language change, but every program pays for it and nothing stops a handle being kept.
+
+**Recommendation.** Build v1 with rules 1 to 5, allow parking (reading a secret from a socket needs it) and forbid `spawn` inside.
+
+**Open.** The keyword (`secured`); the form of `reveal` and what types it accepts; whether functions are compiled twice (normal and secured) or find the arena at run time; how an exception thrown inside carries a message out; whether nested blocks each get an arena; whether to scrub the stack.
+
+**Found on the way.** D20's current region was per OS thread, so a `region` block that parked could allocate into another vthread's region and trap. The scheduler now saves and restores it for each vthread (`tests/ok/region_park.gort`). A secured arena needs the same treatment.
