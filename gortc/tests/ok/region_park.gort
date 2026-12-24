@@ -1,0 +1,31 @@
+package t
+// D20: the current region is per vthread. Two vthreads on one worker each park inside their own `region { }` block; what each allocates
+// afterwards must still come from its own region, whichever of them ran or left its block in between.
+exception IoError
+extern fn spawnWorker(core: usize, body: fn())
+extern fn spawnTask(body: fn())
+extern parks fn yield()
+region struct Node { next: ref Node?, v: i64 }
+fn first() {
+    region {
+        ref Node a = new Node { v: 1 }
+        yield()                              // second() enters its region and parks
+        a.next = new Node { v: 2 }
+        println("first ok")
+    }
+}
+fn second() {
+    region {
+        ref Node b = new Node { v: 10 }
+        yield()
+        yield()
+        b.next = new Node { v: 20 }          // first() has left its region by now
+        println("second ok")
+    }
+}
+fn main() {
+    spawnWorker(0, fn() {
+        spawn first()
+        spawn second()
+    })
+}

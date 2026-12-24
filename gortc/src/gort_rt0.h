@@ -507,10 +507,12 @@ typedef struct gort_rchunk { gort_region *rg; struct gort_rchunk *next; } gort_r
 struct gort_region { size_t count; char *cur, *end; gort_rchunk *head, *tail; gort_region *nextfree; };
 static __thread gort_rchunk *gort_rg_chunks;      /* chunks of freed regions, ready for the next one */
 static __thread gort_region *gort_rg_pool;
-static __thread gort_region *gort_rg_cur;         /* the region `new` of a region struct allocates in: the innermost `region { }` on this thread */
+static __thread gort_region *gort_rg_cur;         /* the region `new` of a region struct allocates in: the innermost `region { }` of the running vthread */
 #define GORT_RCHUNK(p) ((gort_rchunk *)((uintptr_t)(p) & ~(uintptr_t)(GORT_CHUNK - 1)))
 #define GORT_RPAYLOAD (GORT_CHUNK - sizeof(gort_rchunk))
 
+/* "current" is per vthread: the scheduler (rt/posix.c) swaps it in before it resumes one and takes it back when the vthread parks or ends */
+void *gort_rt_region_swap(void *r) { void *old = gort_rg_cur; gort_rg_cur = (gort_region *)r; return old; }
 static gort_region *gort_rg_enter(gort_region **saved) {
     gort_region *r = gort_rg_pool;
     if (r) gort_rg_pool = r->nextfree; else { r = (gort_region *)malloc(sizeof *r); if (!r) gort_trap("out of memory"); }
