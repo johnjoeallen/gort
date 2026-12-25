@@ -187,3 +187,25 @@ fn aspect_notes_list_woven_join_points() {
     assert!(err.contains("woven: marked"), "expected `woven: marked <- ...`:\n{}", err);
     assert!(!err.contains("woven: plain"), "`plain` must not be woven:\n{}", err);
 }
+
+/// D21: which arena blocks are left without dropping their objects (tests/ok/heap.gort). A block that may hold something from outside, or
+/// something whose drop matters, must keep its drops.
+#[test]
+fn arena_blocks_without_teardown() {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ok/heap.gort");
+    let r = Command::new(gortc()).arg("emit").arg(&p).output().unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let c = String::from_utf8_lossy(&r.stdout);
+    // the body of the C function emitted for `name`
+    let body = |name: &str| -> String {
+        // its definition is the line that opens a brace; the prototype and the calls do not
+        let at = c.match_indices(&format!(" g_{}(", name)).map(|(i, _)| i).find(|&i| c[i..].lines().next().unwrap().ends_with('{')).unwrap_or_else(|| panic!("no g_{}", name));
+        c[at..].split("\n}\n").next().unwrap().to_string()
+    };
+    for f in ["whole", "ways", "thrown"] {
+        assert!(body(f).contains("gort_sec_leave_bulk(") && !body(f).contains("gort_sec_leave(&"), "`{}` should skip its drops", f);
+    }
+    for f in ["holdsOuter", "callsOuter", "cleanups", "regions"] {
+        assert!(!body(f).contains("gort_sec_leave_bulk("), "`{}` must keep its drops", f);
+    }
+}

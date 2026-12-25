@@ -29,7 +29,7 @@ Types: `bool`, the integer types, `f64`, `String`, `Duration`/`Instant`, structs
 `Ref<T>`, `ref`/`shared` kinds, `Array<T>` (growable, views by slicing), optionals, function types, `Map<K,V>` (written in
 `src/prelude.gort`). Statements: `let`/`var`, assignment, `if`, `while`, `for (x in ..)`, `loop`, labeled `break`/`continue`,
 `return`, `throw`, `try`/`catch` with `throws`, `switch`, `sync (reads ..; writes ..) { }`. Expressions: slices, ternary, `as`,
-`new`, `secured { }` blocks with `reveal` (D21, `src/secure.rs`), anonymous functions (captures only to `extern` functions), unit literals (`2.s`, `16.kb`), `json.parse<T>`. `main` may
+`new`, `secured { }` and `heap { }` blocks with `reveal` (D21, `src/secure.rs`), anonymous functions (captures only to `extern` functions), unit literals (`2.s`, `16.kb`), `json.parse<T>`. `main` may
 take a config struct read from `--name=value`. `extern fn`, `extern struct`, `extern sync struct`, `extern impl` and
 `extern let` are checked and emitted as C prototypes; `parks` marks a function that may wait. Aspects (`aspect`, `@around`,
 `@before`, `@after`, ...) are woven before typing (`src/weave.rs`, D19).
@@ -60,7 +60,7 @@ to end), flow narrowing of optionals (a checked unwrap stands in), separate comp
 | `src/lexer.rs`, `src/parser.rs`, `src/ast.rs` | source to syntax tree. Statements end at `;`, `}` or a line break |
 | `src/weave.rs` | aspect weaving on the syntax tree, before typing |
 | `src/sema.rs`, `src/hir.rs` | resolution, types, conversions as explicit nodes, the counted/scope-owned decision, effects |
-| `src/secure.rs` | what a `secured { }` block may not keep outside it |
+| `src/secure.rs` | what a `secured { }` or `heap { }` block may not keep outside it, and which need no teardown |
 | `src/share.rs` | sharing analysis: which accesses need a `sync` block, `owns` inference |
 | `src/prelude.gort` | library types written in Gort (`Map`, `Range`, ...) |
 | `src/codegen.rs` | ownership-aware C emission |

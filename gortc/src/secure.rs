@@ -1,10 +1,12 @@
-//! The static rules of `secured { }` blocks (D21). Everything allocated in a block is wiped when it is left, so no handle made inside may be
-//! kept by anything that outlives it. The rule is on the destination: inside a block, nothing outside it is given a handle (scalars and
+//! The static rules of `secured { }` and `heap { }` blocks (D21). Everything allocated in a block is given back (and for `secured` wiped) when
+//! it is left, so no handle made inside may be kept by anything that outlives it. The rule is on the destination: inside a block, nothing outside it is given a handle (scalars and
 //! `reveal(..)` copies excepted).
 //!
 //! Which objects are "outside" is found by unification: every variable stands for the whole object graph reachable from it, and assigning,
 //! passing or storing one value into another merges the two graphs. A graph merged with anything from outside the block is outside. This is
 //! coarse (a list that was given one outer object cannot be appended to afterwards) but has no aliasing holes.
+//!
+//! The end of the file decides which blocks can be left without dropping their objects one by one.
 //!
 //! Callees are covered by a summary per function: which of its parameters and result end up in one graph, which of those graphs it stores
 //! handles into, and whether it does something that cannot be allowed at all.
@@ -472,7 +474,7 @@ impl<'a> Scan<'a> {
                 self.expr(c);
                 self.block(b, inner);
             }
-            TS::Loop(b) | TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b) => self.block(b, inner),
+            TS::Loop(b) | TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b, _) => self.block(b, inner),
             TS::Sync(ts, b) => {
                 for (_, t) in ts {
                     self.expr(t);
@@ -692,7 +694,7 @@ impl<'a> Leaks<'a> {
                 self.expr(c);
                 self.block(b);
             }
-            TS::Loop(b) | TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b) => self.block(b),
+            TS::Loop(b) | TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b, _) => self.block(b),
             TS::Sync(ts, b) => {
                 for (_, t) in ts {
                     self.expr(t);
@@ -753,7 +755,7 @@ fn merge(all: Vec<Leak>) -> Vec<Leak> {
     out
 }
 
-fn warn_leaks(prog: &Program, blocks: &[(FnId, TBlock, u32)]) -> Vec<Diag> {
+fn warn_leaks(prog: &Program, blocks: &[(FnId, TBlock, u32, bool)]) -> Vec<Diag> {
     let mut sums: Vec<Vec<Leak>> = vec![Vec::new(); prog.fns.len()];
     for _ in 0..4 * prog.fns.len() + 4 {
         let mut changed = false;
@@ -769,7 +771,8 @@ fn warn_leaks(prog: &Program, blocks: &[(FnId, TBlock, u32)]) -> Vec<Diag> {
         }
     }
     let mut out: Vec<Diag> = Vec::new();
-    for (fid, body, _) in blocks {
+    // only a `secured` block wipes: what a `heap` block lets out is no secret
+    for (fid, body, _, _) in blocks.iter().filter(|b| b.3) {
         let f = &prog.fns[*fid];
         let inside = declared_in(body);
         let origin = |v: Option<VarId>| Origin { fresh: v.is_some_and(|v| inside.contains(&v)), ..Origin::default() };
@@ -795,14 +798,103 @@ fn warn_leaks(prog: &Program, blocks: &[(FnId, TBlock, u32)]) -> Vec<Diag> {
     out
 }
 
+// ---- blocks that need no teardown ----
+//
+// When every handle a block can come by was made in its own arena (or is a literal, which is permanent), and dropping one does nothing but
+// drop, the drops at the end of the block are wasted work: the arena goes as a whole. This is decided per block, not per object, because the
+// graphs above do not follow Strings.
+
+/// Does running these statements possibly bring in a handle from outside the arena, or make something whose drop matters? `own` says which
+/// variables are the block's own; `block` is set for the statements of the block itself, not for those of a callee or a nested block.
+fn imports(prog: &Program, f: &FnInfo, stmts: &[TStmt], own: &dyn Fn(VarId) -> bool, block: bool, fns: &[bool]) -> bool {
+    stmts.iter().any(|s| stmt_imports(prog, f, s, own, block, fns))
+}
+
+/// Does dropping an object of this struct do more than drop: a `cleanup()` (its own, or of a value inside it), or a region's count?
+fn matters(prog: &Program, sid: usize) -> bool {
+    let s = &prog.structs[sid];
+    let inline = |t: &Ty| match t {
+        Ty::Struct(n) => *n != sid && matters(prog, *n),
+        Ty::Opt(i) => matches!(&**i, Ty::Struct(n) if *n != sid && matters(prog, *n)),
+        _ => false,
+    };
+    s.cleanup.is_some() || s.region || s.fields.iter().any(|f| inline(&f.ty))
+}
+
+fn stmt_imports(prog: &Program, f: &FnInfo, s: &TStmt, own: &dyn Fn(VarId) -> bool, block: bool, fns: &[bool]) -> bool {
+    let e = |x: &TExpr| expr_imports(prog, f, x, own, block, fns);
+    let b = |x: &TBlock| imports(prog, f, &x.stmts, own, block, fns);
+    match &s.kind {
+        TS::Let(_, x) | TS::Expr(x) | TS::Return(Some(x)) => e(x),
+        TS::LetObj(_, sid, fs) => matters(prog, *sid) || fs.iter().any(|(_, x)| e(x)),
+        TS::Assign(l, r) | TS::AssignOp(_, l, r) => e(l) || e(r),
+        TS::SetGlobal(..) | TS::Region(_) => true,
+        TS::Throw(sid, fs) => matters(prog, *sid) || fs.iter().any(|(_, x)| e(x)),
+        TS::Rethrow(v) => !own(*v),
+        TS::If(c, t, el) => e(c) || b(t) || el.as_ref().is_some_and(|x| b(x)),
+        TS::While(c, body) => e(c) || b(body),
+        TS::Loop(x) | TS::Block(x) | TS::Scope(x) => b(x),
+        // a nested arena's `reveal` copies into this one, not outside it
+        TS::Secured(x, _) => imports(prog, f, &x.stmts, own, false, fns),
+        TS::Sync(ts, body) => ts.iter().any(|(_, t)| e(t)) || b(body),
+        TS::Labeled(i) => stmt_imports(prog, f, i, own, block, fns),
+        TS::Try(body, cs) => b(body) || cs.iter().any(|c| b(&c.body)),
+        TS::Return(None) | TS::Break | TS::Continue | TS::BreakL(..) => false,
+    }
+}
+
+fn expr_imports(prog: &Program, f: &FnInfo, x: &TExpr, own: &dyn Fn(VarId) -> bool, block: bool, fns: &[bool]) -> bool {
+    let here = match &x.kind {
+        EK::Var(v) | EK::ObjRef(v) | EK::ObjPlace(v) => !own(*v) && holds_handle(prog, &f.vars[*v].ty),
+        EK::SelfPlace => block,
+        EK::Global(_) => holds_handle(prog, &x.ty),
+        EK::RtCall(name, _) => block && *name == "reveal",
+        EK::NewObj(sid, _) | EK::StructLit(sid, _) | EK::Json(sid, _, _) => matters(prog, *sid),
+        EK::Call(c, _) | EK::Method(c, _, _) => {
+            let callee = &prog.fns[*c];
+            // an array that C gives back is an argument or a new copy; any other handle may be one C already had
+            if callee.is_extern { !matches!(callee.ret, Ty::Arr(..)) && holds_handle(prog, &callee.ret) } else { fns[*c] }
+        }
+        EK::CallInd(..) | EK::Lambda(..) => true,
+        _ => false,
+    };
+    here || children(x).into_iter().any(|c| expr_imports(prog, f, c, own, block, fns))
+}
+
+/// Per function: does calling it from a block possibly spoil the block's claim to be self-contained?
+pub(crate) fn importing_fns(prog: &Program) -> Vec<bool> {
+    let mut fns = vec![false; prog.fns.len()];
+    loop {
+        let mut changed = false;
+        for (i, f) in prog.fns.iter().enumerate() {
+            if fns[i] {
+                continue;
+            }
+            if f.body.as_ref().is_some_and(|b| imports(prog, f, &b.stmts, &|_| true, false, &fns)) {
+                fns[i] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            return fns;
+        }
+    }
+}
+
+/// Can the drops at the end of this block (in function `f`) be left out?
+pub(crate) fn is_self_contained(prog: &Program, f: &FnInfo, body: &TBlock, fns: &[bool]) -> bool {
+    let inside = declared_in(body);
+    !imports(prog, f, &body.stmts, &|v| inside.contains(&v), true, fns)
+}
+
 /// The errors of the program's secured blocks, and the warnings.
 pub(crate) fn check(prog: &Program) -> (Vec<Diag>, Vec<Diag>) {
-    let mut blocks: Vec<(FnId, TBlock, u32)> = Vec::new();
+    let mut blocks: Vec<(FnId, TBlock, u32, bool)> = Vec::new();
     for (fid, f) in prog.fns.iter().enumerate() {
         if let Some(b) = &f.body {
             walk_stmts(b, &mut |s| {
-                if let TS::Secured(inner) = &s.kind {
-                    blocks.push((fid, inner.clone(), s.line));
+                if let TS::Secured(inner, wipe) = &s.kind {
+                    blocks.push((fid, inner.clone(), s.line, *wipe));
                 }
             });
         }
@@ -830,7 +922,8 @@ pub(crate) fn check(prog: &Program) -> (Vec<Diag>, Vec<Diag>) {
         }
     }
     let mut out = Vec::new();
-    for (fid, body, line) in blocks.iter().map(|(f, b, l)| (*f, b, *l)) {
+    for (fid, body, line, wipe) in blocks.iter().map(|(f, b, l, w)| (*f, b, *l, *w)) {
+        let kw = if wipe { "secured" } else { "heap" };
         let f = &prog.fns[fid];
         let inside = declared_in(body);
         let is_inner = |v: VarId| inside.contains(&v);
@@ -848,13 +941,13 @@ pub(crate) fn check(prog: &Program) -> (Vec<Diag>, Vec<Diag>) {
         });
         let mut report = |line: u32, msg: String| out.push(Diag { file: f.file.clone(), line, col: 1, msg });
         if let Some(l) = ret {
-            report(l, "a secured block cannot return a handle: it would be wiped on the way out; return `reveal(..)` of it".into());
+            report(l, format!("a {} block cannot return a handle: it would be freed on the way out; return `reveal(..)` of it", kw));
         }
         if let Some((l, w)) = s.outer_write() {
-            report(l, format!("a secured block cannot keep anything outside it: this {} (take data out with `reveal(..)`)", w));
+            report(l, format!("a {} block cannot keep anything outside it: this {} (take data out with `reveal(..)`)", kw, w));
         }
         if let Some((l, w)) = s.bad.take() {
-            report(l, format!("not allowed in the secured block at line {}: this {}", line, w));
+            report(l, format!("not allowed in the {} block at line {}: this {}", kw, line, w));
         }
     }
     (out, warn_leaks(prog, &blocks))

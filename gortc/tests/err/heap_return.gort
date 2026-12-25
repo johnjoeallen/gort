@@ -1,0 +1,7 @@
+// error: a heap block cannot return a handle
+package t
+fn name(): String {
+    heap { return "n" + str(1) }
+    return ""
+}
+fn main() { println(name()) }

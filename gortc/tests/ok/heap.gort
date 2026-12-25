@@ -1,0 +1,138 @@
+package t
+// D21: `heap { }` is a private arena that is given back whole when the block is left. A block that holds nothing from outside is left without
+// dropping its objects one by one; one that does hold something from outside drops them as usual (the leak check at exit sees both).
+exception Bad { why: String }
+struct Node { name: String, next: ref Node? }
+struct Holder { name: String }
+struct Guard {
+    who: String
+    fn cleanup() { println("cleanup " + who) }
+}
+region struct Cell { next: ref Cell?, v: i64 }
+
+fn label(n: i64): String { return "node-" + str(n) }
+fn build(n: i64): ref Node {
+    ref Node head = new Node { name: label(0), next: null }
+    var i: i64 = 1
+    while (i < n) {
+        head = new Node { name: label(i), next: head }
+        i += 1
+    }
+    return head
+}
+fn total(head: ref Node): i64 {
+    var sum: i64 = 0
+    var p: ref Node? = head
+    while (p != null) {
+        sum += p.name.length() as i64
+        p = p.next
+    }
+    return sum
+}
+// self-contained: the list, the array of strings and the slice are all left to the arena
+fn whole(): i64 {
+    var n: i64 = 0
+    heap {
+        ref Node a = build(2000)
+        var words = "a few words".toBytes()
+        let view = words[0..3]
+        n = total(a) + view.length() as i64
+    }
+    return n
+}
+// every way out of a self-contained block
+fn ways(): i64 {
+    var n: i64 = 0
+    var i: i64 = 0
+    while (i < 6) {
+        heap {
+            let s = label(i)
+            ref Node a = build(3)
+            i += 1
+            if (i == 2) { continue }
+            if (i == 4) { break }
+            n += total(a) + s.length() as i64
+        }
+    }
+    heap {
+        let s = label(100)
+        ref Node a = build(3)
+        return n + total(a) + s.length() as i64
+    }
+    return 0
+}
+fn thrown(): i64 {
+    var n: i64 = 0
+    try {
+        heap {
+            ref Node a = build(5)
+            throw Bad(a.name)
+        }
+    } catch (e: Bad) { n = e.why.length() as i64 }
+    return n
+}
+// these keep something from outside, or drop something that matters, so their objects are dropped one by one
+fn holdsOuter(outer: String): i64 {
+    var n: i64 = 0
+    heap {
+        ref Holder h = new Holder { name: outer }
+        let again = outer
+        n = h.name.length() as i64 + again.length() as i64
+    }
+    return n
+}
+fn callsOuter(outer: ref Node): i64 {
+    var n: i64 = 0
+    heap {
+        ref Holder h = new Holder { name: outer.name }
+        n = h.name.length() as i64
+    }
+    return n
+}
+fn cleanups() {
+    heap {
+        ref Guard g = new Guard { who: label(1) }
+        println("in")
+    }
+}
+fn regions(): i64 {
+    var n: i64 = 0
+    heap {
+        region {
+            ref Cell c = new Cell { v: 5 }
+            c.next = new Cell { v: 6 }
+            n = c.v
+        }
+    }
+    return n
+}
+fn nested(): i64 {
+    var n: i64 = 0
+    heap {
+        var kept = label(1)
+        heap {
+            let t = label(22)
+            kept = reveal(t)                 // one arena out, not all the way
+        }
+        secured {
+            heap { n += label(333).length() as i64 }
+        }
+        n += kept.length() as i64
+    }
+    return n
+}
+
+fn main() {
+    println(whole())
+    println(ways())
+    println(thrown())
+    println(holdsOuter(label(12345)))
+    let a = build(2)
+    println(callsOuter(a))
+    cleanups()
+    println(regions())
+    println(nested())
+    var out = ""
+    heap { out = reveal(label(9)) }
+    println(out)
+}

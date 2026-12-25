@@ -126,8 +126,9 @@ pub enum StmtKind {
     Scope(Block),
     /// `region { }`: `new` of a region struct inside allocates in a fresh region that lives until the block is left and every hold on it is released (D20)
     Region(Block),
-    /// `secured { }`: everything allocated inside comes from a private arena that is wiped when the block is left (D21)
-    Secured(Block),
+    /// `secured { }` (true) and `heap { }` (false): everything allocated inside comes from a private arena given back when the block is
+    /// left, and wiped first for `secured` (D21)
+    Secured(Block, bool),
     Switch { subject: Expr, arms: Vec<Arm> },
     Throw(Expr),
     Try { body: Block, catches: Vec<Catch> },

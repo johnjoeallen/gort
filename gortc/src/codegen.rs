@@ -37,9 +37,10 @@ pub fn generate(prog: &Program) -> String {
     g.emit_literals(&mut out);
     g.emit_struct_helpers(&mut out);
     let mut bodies = String::new();
+    let importing = std::rc::Rc::new(if has_secured(prog) { crate::secure::importing_fns(prog) } else { Vec::new() });
     for fid in 0..prog.fns.len() {
         if prog.fns[fid].body.is_some() {
-            bodies.push_str(&FnGen::new(prog, fid).run());
+            bodies.push_str(&FnGen::new(prog, fid, importing.clone()).run());
         }
     }
     // element drops for arrays whose elements hold counts, found while generating the bodies
@@ -173,7 +174,7 @@ fn sec_export(prog: &Program) -> String {
 fn has_secured(prog: &Program) -> bool {
     let mut found = false;
     for b in prog.fns.iter().filter_map(|f| f.body.as_ref()) {
-        crate::sema::walk_stmts(b, &mut |s| found |= matches!(s.kind, TS::Secured(_)));
+        crate::sema::walk_stmts(b, &mut |s| found |= matches!(s.kind, TS::Secured(..)));
     }
     found
 }
@@ -655,6 +656,11 @@ struct FnGen<'a> {
     labels: usize,
     /// parameters passed as body pointers (see `body_struct`)
     body_vars: std::collections::HashSet<VarId>,
+    /// the arena blocks around the statement: the index of the block's own scope, and whether leaving it needs no drops
+    arenas: Vec<(usize, bool)>,
+    /// the scope entries that only drop a local, which is all that leaving a self-contained arena may skip
+    local_drops: std::collections::HashSet<String>,
+    importing: std::rc::Rc<Vec<bool>>,
 }
 
 struct TryCtx {
@@ -680,10 +686,10 @@ fn has_effects(e: &TExpr) -> bool {
 }
 
 impl<'a> FnGen<'a> {
-    fn new(prog: &'a Program, fid: FnId) -> FnGen<'a> {
+    fn new(prog: &'a Program, fid: FnId, importing: std::rc::Rc<Vec<bool>>) -> FnGen<'a> {
         let f = &prog.fns[fid];
         let var_c = f.vars.iter().enumerate().map(|(i, v)| format!("v_{}_{}", sanitize(&v.name), i)).collect();
-        FnGen { prog, f, fid, out: Vec::new(), ind: 1, tmpn: 0, scopes: Vec::new(), frames: Vec::new(), loop_scope: Vec::new(), loop_ids: Vec::new(), pending_label: false, var_c, dead: false, try_stack: Vec::new(), labels: 0, body_vars: std::collections::HashSet::new() }
+        FnGen { prog, f, fid, out: Vec::new(), ind: 1, tmpn: 0, scopes: Vec::new(), frames: Vec::new(), loop_scope: Vec::new(), loop_ids: Vec::new(), pending_label: false, var_c, dead: false, try_stack: Vec::new(), labels: 0, body_vars: std::collections::HashSet::new(), arenas: Vec::new(), local_drops: std::collections::HashSet::new(), importing }
     }
 
     fn ct(&self, t: &Ty) -> String {
@@ -806,9 +812,13 @@ impl<'a> FnGen<'a> {
     fn emit_scope_drops_to(&mut self, depth: usize) {
         // drops of scopes[depth..], innermost first, each in reverse declaration order
         let mut lines = Vec::new();
-        for sc in self.scopes[depth..].iter().rev() {
+        for (k, sc) in self.scopes.iter().enumerate().skip(depth).rev() {
+            // a scope that goes because its whole arena is left, and the arena holds nothing from outside, needs no drops of locals
+            let bulk = self.arenas.iter().rev().find(|a| a.0 <= k).is_some_and(|&(at, closed)| closed && depth <= at);
             for d in sc.iter().rev() {
-                lines.push(d.clone());
+                if !(bulk && self.local_drops.contains(d)) {
+                    lines.push(d.clone());
+                }
             }
         }
         for l in lines {
@@ -1042,6 +1052,7 @@ impl<'a> FnGen<'a> {
                 self.line("}");
                 if !elide {
                     if let Some(d) = drop_code(self.prog, &ty, &name) {
+                        self.local_drops.insert(d.clone());
                         self.scopes.last_mut().unwrap().push(d);
                     }
                 }
@@ -1079,6 +1090,7 @@ impl<'a> FnGen<'a> {
                 self.line("}");
                 let d = if counted { format!("G_{}_release{}({});", sn, sfx(&vsh), name) } else { format!("G_{}_drop(&{});", sn, name) };
                 if counted || self.prog.structs[*sid].needs_drop {
+                    self.local_drops.insert(d.clone());
                     self.scopes.last_mut().unwrap().push(d);
                 }
             }
@@ -1297,7 +1309,7 @@ impl<'a> FnGen<'a> {
                 self.line("}");
                 self.dead = saved;
             }
-            TS::Secured(body) => {
+            TS::Secured(body, wipe) => {
                 // leaving is a scope drop and the outermost one of the block, so every handle made inside is dropped before the wipe, on
                 // every way out. That includes an exception passing through, whose object is first copied out of the arena.
                 let saved = self.dead;
@@ -1305,9 +1317,13 @@ impl<'a> FnGen<'a> {
                 let b = self.tmp();
                 self.line("{");
                 self.ind += 1;
-                self.line(format!("gort_secblock {0}; gort_sec_enter(&{0});", b));
-                self.scopes.push(vec![format!("gort_sec_export(&{0}); gort_sec_leave(&{0});", b)]);
+                self.line(format!("gort_secblock {0}; gort_sec_enter(&{0}, {1});", b, wipe));
+                let closed = crate::secure::is_self_contained(self.prog, self.f, body, &self.importing);
+                let leave = if closed { "gort_sec_leave_bulk" } else { "gort_sec_leave" };
+                self.scopes.push(vec![format!("gort_sec_export(&{0}); {1}(&{0});", b, leave)]);
+                self.arenas.push((self.scopes.len(), closed));
                 self.block(body);
+                self.arenas.pop();
                 if !self.dead {
                     let sc = self.scopes.len() - 1;
                     self.emit_scope_drops_to(sc);
@@ -1491,6 +1507,7 @@ impl<'a> FnGen<'a> {
                     }
                     self.scopes.push(Vec::new());
                     if let Some(d) = drop_code(self.prog, &vty, &name) {
+                        self.local_drops.insert(d.clone());
                         self.scopes.last_mut().unwrap().push(d);
                     }
                     self.dead = false;
@@ -1770,7 +1787,7 @@ impl<'a> FnGen<'a> {
                     let (src, sec, t) = (self.tmp(), self.tmp(), self.tmp());
                     let cty = self.ct(&e.ty);
                     self.line(format!("{} {} = {};", cty, src, a.c));
-                    self.line(format!("gort_sec *{} = gort_sec_suspend();", sec));
+                    self.line(format!("gort_sec *{} = gort_sec_up();", sec));
                     let drop = if e.ty == Ty::Str {
                         self.line(format!("gort_str* {0} = gort_str_make({1}->data, {1}->len);", t, src));
                         format!("gort_str_release({});", t)

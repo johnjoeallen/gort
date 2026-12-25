@@ -662,7 +662,7 @@ fn walk_stmt<V: Vis + ?Sized>(v: &mut V, s: &mut Stmt) {
             v.expr(iter);
             v.block(body);
         }
-        StmtKind::Loop(b) | StmtKind::Block(b) | StmtKind::Scope(b) | StmtKind::Region(b) | StmtKind::Secured(b) => v.block(b),
+        StmtKind::Loop(b) | StmtKind::Block(b) | StmtKind::Scope(b) | StmtKind::Region(b) | StmtKind::Secured(b, _) => v.block(b),
         StmtKind::Labeled(_, inner) => v.stmt(inner),
         StmtKind::Break | StmtKind::Continue | StmtKind::BreakTo(_) | StmtKind::ContinueTo(_) => {}
         StmtKind::Switch { subject, arms } => {

@@ -416,7 +416,7 @@ secured {
 
 **v1 as built.**
 - *Syntax:* `secured { }`; `reveal(x)` takes a `String` or an array of plain values and returns a copy made outside the arena.
-- *Arena:* found at run time through a per-vthread current arena, so functions are not compiled twice. All secured memory comes from one reserved 1 GiB range, so every free path tells it apart by address. Nothing is reused inside a block: its memory grows with everything it allocates until it ends. Units are `mlock`ed (best effort) and excluded from core dumps. Programs with no `secured` block compile none of this.
+- *Arena:* found at run time through a per-vthread current arena, so functions are not compiled twice. All arena memory comes from one reserved range, so every free path tells it apart by address. Memory dropped inside a block is used again there (see "Heap in heap" below). Units are `mlock`ed (best effort) and excluded from core dumps. Programs with no `secured` block compile none of this.
 - *Escape rule:* no handle is stored into anything declared or made outside the block, except a `reveal(..)` result or a literal assigned directly; a handle cannot be returned. Appending to, growing, `copyFrom` into or removing from an outer array are rejected. Writing a scalar is allowed anywhere. "Outside" is found by merging object graphs (each variable stands for everything reachable from it), with a summary per function for callees. It is coarse: a local object that was given an outer object cannot be appended to afterwards.
 - *Callees:* inferred. A call through a function value is rejected (no function type syntax for it yet), so `spawn` and callbacks are too. A `cleanup()` of a type made in the block is checked like any callee; the `cleanup()` of an outside object that dies inside the block runs with the arena set aside.
 - *C:* there are no FFI contracts yet. A C function may be lent a `String`, a plain array and its own receiver; `ref` arguments, function values, arrays of handles, and any handle given to a method of a generic `extern` type (a container) are rejected. A C function that keeps a `String` or array it was lent is **not** detected, and after the block it holds wiped or reused memory: this is a memory-safety error, not only a missed wipe.
@@ -426,3 +426,30 @@ secured {
 **Not done.** Stack scrubbing; wiping on a trap (the process ends and the kernel reclaims the pages).
 
 **Found on the way.** D20's current region was per OS thread, so a `region` block that parked could allocate into another vthread's region and trap. The scheduler now saves and restores it for each vthread (`tests/ok/region_park.gort`). A secured arena needs the same treatment.
+
+### Heap in heap: a full allocator per block, and `heap { }`
+
+*Status: built on the `heap-in-heap` branch (`gort_rt0.h`, `src/secure.rs`, `tests/ok/heap.gort`, `arena_reuse.gort`, `heap_in_secured_wipe.gort`). This replaces "nothing is reused inside a block" above.*
+
+**Idea.** The private arena is a heap of its own inside the process heap: it has its own free lists, and leaving the block discards the whole heap in one operation instead of dismantling it object by object. Without the wipe, the same heap is useful on its own.
+
+**Reuse.** Each arena has free lists for the size classes (32 B to 64 KB), array headers and each object type. Anything larger takes 64 KB units of its own and gives them back when dropped, as does a region's chunk. Only the arena of the running block reuses memory; a drop that reaches an enclosing block's arena waits for that block to end. A `secured` arena zeroes a piece as soon as it is freed, so dropped secrets no longer wait for the closing brace.
+
+**No teardown.** A block is *self-contained* when everything it can hold a handle to was made in its own arena (or is a literal) and dropping it does nothing but drop. Its locals are then not released when it is left. This is decided per block at compile time, not per object, because the escape analysis does not follow `String`s. A block is **not** self-contained if it, or a function it calls, mentions a handle from before the block or in a global, uses `reveal` to copy out of this block, makes a type with a `cleanup()` or a region, calls a function value, or calls C that returns a handle other than an array. Blocks that are not keep their drops, which is always correct. The leak check counts live objects per arena and subtracts them at a skipped teardown.
+
+**`heap { }`.** The same confinement rules and the same arena, with no wipe and no `mlock`. Each thread keeps up to 64 units for its next block, so entering one takes no lock. A `heap` block inside a `secured` one, lexically or through a call, is wiped. `reveal(x)` now copies one arena out (to the enclosing block, or the ordinary heap when there is none), so an inner block cannot put data straight into unwiped memory past an outer `secured` one. There is no leak warning for exceptions leaving a `heap` block.
+
+**Measured** (one machine, `cc` as gortc invokes it; small programs written for this, not the repo's benchmarks):
+
+| Case | before | after |
+|---|---|---|
+| `secured` loop making 3 M temporary strings: peak memory | 282 MB | 1.4 MB |
+| same: time | 145 ms | 89 ms |
+| leaving a `secured` block holding a 20k-node list | 128 us | 13 us |
+| request-like `secured` block (12 structs, a few dozen strings) | 3.0 us | 1.6 us (mostly from not calling `mlock` again on a unit already locked) |
+| same request: ordinary heap against `heap { }` | 0.94 us | 1.05 us (**slower**) |
+| building and dropping a 20k-node list: ordinary heap against `heap { }` | 609 us | 590 us |
+
+**Conclusion on `heap { }`.** It is not a speed feature as it stands. The ordinary allocator is already a set of thread-local free lists, so an inner heap has little to beat: it saves the final walk and pays for finding the owning arena on every free. It does not help `http-mid` either: a `heap` block around a request is rejected, because `dispatch` reaches the route handlers through function values and appends to the slot outside. Keep it only if the rules are relaxed (function types that declare themselves confinable) or for work that builds large short-lived structures; otherwise remove the keyword and keep the reuse and the skipped teardown for `secured`.
+
+**Costs.** A dropped block is rounded up to its size class and is reused only for that class. Arena memory, `heap` included, is excluded from core dumps. The address range is now 4 GiB, shared by every arena live at once, and each object type a block makes takes a 64 KB unit, so very many blocks parked at once could exhaust it (a trap).

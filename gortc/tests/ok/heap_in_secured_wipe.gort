@@ -1,0 +1,18 @@
+package t
+// D21: a `heap` block inside a `secured` one is wiped too, and a `secured` arena wipes what is dropped inside it at once. `stash` breaks the
+// borrow promise on purpose, to look at the memory afterwards.
+extern fn stash(a: Array<u8>)
+extern fn peek(): i64                                  // the sum of the bytes at the stashed pointer
+fn keep() {
+    var a = "a secret".toBytes()
+    stash(a)
+    assert(peek() != 0)
+}
+fn main() {
+    secured { heap { keep() } }
+    println(peek())
+    secured {
+        keep()                                          // dropped when `keep` returns
+        println(peek() < 1000)                          // only a free-list link is left in its place
+    }
+}

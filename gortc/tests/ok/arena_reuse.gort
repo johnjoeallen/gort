@@ -1,0 +1,50 @@
+package t
+// D21: an arena uses dropped memory again. A block that makes and drops objects, strings and arrays in a loop stays at the size of what is
+// live: the resident size barely moves over the second half of the loop.
+extern fn rssKb(): i64
+struct Pair { a: i64, b: i64 }
+fn churn(rounds: i64): i64 {
+    var sum: i64 = 0
+    var i: i64 = 0
+    while (i < rounds) {
+        ref Pair p = new Pair { a: i, b: i }
+        let s = "item " + str(p.a)
+        var xs = Array<u8>()
+        xs.append(1 as u8)                       // a first run, then slices of it
+        let v = xs[0..1]
+        var big = Array<u8>()
+        if (i % 1000 == 0) {
+            var j = 0
+            while (j < 200000) { big.append(2 as u8) ; j += 1 }   // growth past a unit: its old runs are given back
+        }
+        sum += s.length() as i64 + v.length() as i64
+        i += 1
+    }
+    return sum
+}
+fn run(wipe: bool) {
+    var warm: i64 = 0
+    var grown: i64 = 0
+    var sum: i64 = 0
+    if (wipe) {
+        secured {
+            sum = churn(20000)
+            warm = rssKb()
+            sum += churn(100000)
+            grown = rssKb() - warm
+        }
+    } else {
+        heap {
+            sum = churn(20000)
+            warm = rssKb()
+            sum += churn(100000)
+            grown = rssKb() - warm
+        }
+    }
+    println(sum)
+    println(grown < 8000)
+}
+fn main() {
+    run(true)
+    run(false)
+}

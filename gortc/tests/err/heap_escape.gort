@@ -1,0 +1,8 @@
+// error: a heap block cannot keep anything outside it
+package t
+struct Box { name: String }
+fn main() {
+    var out = ""
+    heap { out = "n" + str(1) }
+    println(out)
+}

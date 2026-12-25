@@ -71,6 +71,8 @@ pub struct Sema<'a> {
     for_count: usize,
     /// how many `secured { }` blocks enclose the statement being lowered
     secured_depth: u32,
+    /// the keyword of the innermost of them, for messages
+    arena_kw: &'static str,
     /// (callee, parameter, line, col): a value lent to a `Ref` parameter, checked once every body is known
     borrow_sites: Vec<(FnId, usize, u32, u32)>,
     lambda_count: usize,
@@ -113,6 +115,7 @@ pub fn analyze(files: &[ast::File]) -> Result<Program, Vec<Diag>> {
         expected: None,
         for_count: 0,
         secured_depth: 0,
+        arena_kw: "secured",
         borrow_sites: Vec::new(),
         lambda_count: 0,
         nopark_uses: Vec::new(),
@@ -717,11 +720,12 @@ impl<'a> Sema<'a> {
                 continue;
             }
             if s.cleanup.is_some() {
-                bad = Some(format!("`{}` may leave a secured block here, but it has a cleanup(), which a copy would run twice", s.name));
+                bad = Some(format!("`{}` may leave a {} block here, but it has a cleanup(), which a copy would run twice", s.name, self.arena_kw));
             } else if let Some(f) = s.fields.iter().find(|f| !crate::secure::can_copy_out(&self.prog, &f.ty)) {
                 bad = Some(format!(
-                    "`{}` may leave a secured block here, but its `{}` ({}) cannot be copied out of it; catch it inside",
+                    "`{}` may leave a {} block here, but its `{}` ({}) cannot be copied out of it; catch it inside",
                     s.name,
+                    self.arena_kw,
                     f.name,
                     self.prog.type_name(&f.ty)
                 ));
@@ -2028,14 +2032,16 @@ impl<'a> Sema<'a> {
                 let b = self.lower_block(cx, b);
                 mk(TS::Region(b))
             }
-            StmtKind::Secured(b) => {
+            StmtKind::Secured(b, wipe) => {
                 // an exception goes through the edge of the block as through any other; `check_throw` needs to know where the edge is
                 let outer_base = cx.secured_base.replace(cx.catching.len());
                 self.secured_depth += 1;
+                let outer_kw = std::mem::replace(&mut self.arena_kw, if *wipe { "secured" } else { "heap" });
                 let b = self.lower_block(cx, b);
+                self.arena_kw = outer_kw;
                 self.secured_depth -= 1;
                 cx.secured_base = outer_base;
-                mk(TS::Secured(b))
+                mk(TS::Secured(b, *wipe))
             }
             StmtKind::Sync { targets, body } => {
                 let mut vs: Vec<(bool, TExpr)> = Vec::new();
@@ -3769,7 +3775,7 @@ impl<'a> Sema<'a> {
             return a;
         }
         if self.secured_depth == 0 {
-            self.error(e.line, e.col, "`reveal` is only used inside a `secured { }` block");
+            self.error(e.line, e.col, "`reveal` is only used inside a `secured { }` or `heap { }` block");
             return error_expr(line);
         }
         let ok = match &a.ty {
@@ -4005,7 +4011,7 @@ fn stmt_returns(s: &TStmt) -> bool {
     match &s.kind {
         TS::Return(_) => true,
         TS::If(_, t, Some(e)) => block_returns(t) && block_returns(e),
-        TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b) | TS::Sync(_, b) => block_returns(b),
+        TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b, _) | TS::Sync(_, b) => block_returns(b),
         TS::Throw(..) | TS::Rethrow(..) => true,
         TS::Try(b, cs) => block_returns(b) && cs.iter().all(|c| block_returns(&c.body)),
         TS::Loop(b) => !block_breaks(b),
@@ -4019,7 +4025,7 @@ fn block_breaks(b: &TBlock) -> bool {
         TS::Break | TS::BreakL(..) => true,
         TS::Labeled(i) => block_breaks(&TBlock { stmts: vec![(**i).clone()], ..Default::default() }),
         TS::If(_, t, e) => block_breaks(t) || e.as_ref().map(block_breaks).unwrap_or(false),
-        TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b) | TS::Sync(_, b) => block_breaks(b),
+        TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b, _) | TS::Sync(_, b) => block_breaks(b),
         TS::Try(b, cs) => block_breaks(b) || cs.iter().any(|c| block_breaks(&c.body)),
         _ => false, // a break inside a nested loop belongs to that loop
     })
@@ -4155,7 +4161,7 @@ pub(crate) fn walk_stmt(s: &TStmt, f: &mut dyn FnMut(&TStmt)) {
                 walk_stmts(e, f);
             }
         }
-        TS::While(_, b) | TS::Loop(b) | TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b) | TS::Sync(_, b) => walk_stmts(b, f),
+        TS::While(_, b) | TS::Loop(b) | TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b, _) | TS::Sync(_, b) => walk_stmts(b, f),
         TS::Labeled(i) => walk_stmt(i, f),
         TS::Try(b, cs) => {
             walk_stmts(b, f);
@@ -4186,7 +4192,7 @@ fn sync_walk_stmt<'a>(s: &'a TStmt, open: &mut Vec<&'a TExpr>, f: &mut dyn FnMut
                 sync_walk(e, open, f);
             }
         }
-        TS::While(_, b) | TS::Loop(b) | TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b) => sync_walk(b, open, f),
+        TS::While(_, b) | TS::Loop(b) | TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b, _) => sync_walk(b, open, f),
         TS::Labeled(i) => sync_walk_stmt(i, open, f),
         TS::Try(b, cs) => {
             sync_walk(b, open, f);
@@ -4228,7 +4234,7 @@ pub(crate) fn visit_stmt(s: &TStmt, f: &mut dyn FnMut(&TExpr)) {
             f(c);
             visit_block(b, f);
         }
-        TS::Loop(b) | TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b) => visit_block(b, f),
+        TS::Loop(b) | TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b, _) => visit_block(b, f),
         TS::Sync(ts, b) => {
             // naming an object to lock it only reads through it; it does not let the handle escape
             for (_, t) in ts {
@@ -4340,7 +4346,7 @@ fn hint_stmt<'a>(s: &'a ast::Stmt, name: &str, out: &mut Vec<Option<&'a Expr>>) 
             hint_expr(iter, name, out);
             blk(body, out);
         }
-        StmtKind::Loop(b) | StmtKind::Block(b) | StmtKind::Scope(b) | StmtKind::Region(b) | StmtKind::Secured(b) | StmtKind::Sync { body: b, .. } => blk(b, out),
+        StmtKind::Loop(b) | StmtKind::Block(b) | StmtKind::Scope(b) | StmtKind::Region(b) | StmtKind::Secured(b, _) | StmtKind::Sync { body: b, .. } => blk(b, out),
         StmtKind::Labeled(_, s) => hint_stmt(s, name, out),
         StmtKind::Switch { subject, arms } => {
             hint_expr(subject, name, out);
@@ -4443,7 +4449,7 @@ fn stmt_mutates(s: &ast::Stmt, name: &str) -> bool {
         StmtKind::If { cond, then, els } => ex(cond) || blk(then) || els.as_ref().map_or(false, blk),
         StmtKind::While { cond, body } => ex(cond) || blk(body),
         StmtKind::For { iter, body, .. } => ex(iter) || blk(body),
-        StmtKind::Loop(b) | StmtKind::Block(b) | StmtKind::Scope(b) | StmtKind::Region(b) | StmtKind::Secured(b) | StmtKind::Sync { body: b, .. } => blk(b),
+        StmtKind::Loop(b) | StmtKind::Block(b) | StmtKind::Scope(b) | StmtKind::Region(b) | StmtKind::Secured(b, _) | StmtKind::Sync { body: b, .. } => blk(b),
         StmtKind::Labeled(_, s) => stmt_mutates(s, name),
         StmtKind::Switch { subject, arms } => ex(subject) || arms.iter().any(|a| blk(&a.body)),
         StmtKind::Try { body, catches } => blk(body) || catches.iter().any(|c| blk(&c.body)),
