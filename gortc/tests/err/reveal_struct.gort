@@ -1,0 +1,4 @@
+// error: takes a String or an array of plain values
+package t
+struct Box { name: String, items: Array<i64> }
+fn main() { secured { let r = reveal(new Box { name: "", items: Array<i64>() }) } }

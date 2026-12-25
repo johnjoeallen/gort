@@ -66,6 +66,135 @@ static inline size_t gort_chk(size_t i, size_t len) {
     return i;
 }
 
+/* ---- secured blocks (D21): a private arena for every allocation made in the block's dynamic extent, wiped when the block is left ------------
+ * All secured memory comes from one reserved range of address space, so "was this allocated in a secured block" is one compare on any
+ * pointer, and every free path asks it. Inside a block allocation only bumps: nothing is reused until the block ends, when its units are wiped.
+ * Compiled only for programs that have a `secured` block (-D from the generated code); otherwise the tests below are constants. */
+#ifdef GORT_SECURED
+#include <sys/mman.h>
+#if defined(__SANITIZE_ADDRESS__)
+#include <sanitizer/asan_interface.h>
+#define GORT_SEC_POISON(p, n) ASAN_POISON_MEMORY_REGION((p), (n))
+#define GORT_SEC_UNPOISON(p, n) ASAN_UNPOISON_MEMORY_REGION((p), (n))
+#else
+#define GORT_SEC_POISON(p, n) ((void)0)
+#define GORT_SEC_UNPOISON(p, n) ((void)0)
+#endif
+#define GORT_SEC_UNIT 65536u           /* the chunk size: typed and region chunks are found by masking an address */
+#define GORT_SEC_UNITS 16384u          /* 1 GiB of address space, shared by every secured block running at once */
+typedef struct { uint32_t first, n; } gort_sec_run;
+typedef struct { const void *key; char *cur, *end; } gort_sec_typed;
+typedef struct gort_sec {
+    char *cur, *end;                                       /* the bump chunk for everything that is not a typed or region chunk */
+    gort_sec_run *runs; size_t nruns, cruns;               /* every unit this block holds (bookkeeping only: nothing secret) */
+    gort_sec_typed *typed; size_t ntyped, ctyped;          /* one open chunk per object type */
+} gort_sec;
+static __thread gort_sec *gort_sec_cur;                    /* the innermost secured block of the running vthread */
+static char *gort_sec_base;
+static size_t gort_sec_size;                               /* 0 until the range is reserved, so nothing tests as secured before then */
+static pthread_mutex_t gort_sec_mu = PTHREAD_MUTEX_INITIALIZER;
+static unsigned char gort_sec_used[GORT_SEC_UNITS];
+static inline bool gort_is_sec(const void *p) { return (uintptr_t)p - (uintptr_t)__atomic_load_n(&gort_sec_base, __ATOMIC_RELAXED) < __atomic_load_n(&gort_sec_size, __ATOMIC_RELAXED); }
+/* "current" is per vthread: the scheduler (rt/posix.c) swaps it as it does the current region */
+void *gort_rt_sec_swap(void *s) { void *old = gort_sec_cur; gort_sec_cur = (gort_sec *)s; return old; }
+/* n consecutive free units, readable and writable, zeroed */
+static char *gort_sec_units(gort_sec *s, size_t n) {
+    pthread_mutex_lock(&gort_sec_mu);
+    if (!gort_sec_base) {
+        size_t len = (size_t)GORT_SEC_UNITS * GORT_SEC_UNIT;
+        char *m = (char *)mmap(NULL, len + GORT_SEC_UNIT, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (m == MAP_FAILED) gort_trap("cannot reserve memory for secured blocks");
+#ifdef MADV_DONTDUMP
+        madvise(m, len + GORT_SEC_UNIT, MADV_DONTDUMP);            /* not in a core dump */
+#endif
+        char *b = (char *)(((uintptr_t)m + GORT_SEC_UNIT - 1) & ~(uintptr_t)(GORT_SEC_UNIT - 1));
+        __atomic_store_n(&gort_sec_base, b, __ATOMIC_RELAXED);
+        __atomic_store_n(&gort_sec_size, len, __ATOMIC_RELEASE);
+    }
+    size_t first = 0, got = 0;
+    for (size_t i = 0; i < GORT_SEC_UNITS && got < n; i++) {
+        if (gort_sec_used[i]) got = 0;
+        else if (got++ == 0) first = i;
+    }
+    if (got < n) gort_trap("out of memory in a secured block");
+    memset(gort_sec_used + first, 1, n);
+    pthread_mutex_unlock(&gort_sec_mu);
+    char *p = gort_sec_base + first * GORT_SEC_UNIT;
+    if (mprotect(p, n * GORT_SEC_UNIT, PROT_READ | PROT_WRITE)) gort_trap("out of memory in a secured block");
+    (void)!mlock(p, n * GORT_SEC_UNIT);                            /* best effort (RLIMIT_MEMLOCK): keeps it out of swap */
+    if (s->nruns == s->cruns) {
+        s->cruns = s->cruns ? s->cruns * 2 : 8;
+        s->runs = (gort_sec_run *)realloc(s->runs, s->cruns * sizeof *s->runs);
+        if (!s->runs) gort_trap("out of memory");
+    }
+    s->runs[s->nruns].first = (uint32_t)first; s->runs[s->nruns].n = (uint32_t)n; s->nruns++;
+    GORT_SEC_UNPOISON(p, n * GORT_SEC_UNIT);                       /* poisoned when the last holder was wiped */
+    return p;
+}
+/* n bytes, 16-byte aligned, zeroed */
+static void *gort_sec_alloc(size_t n) {
+    gort_sec *s = gort_sec_cur;
+    if (n > SIZE_MAX - GORT_SEC_UNIT) gort_trap("out of memory");
+    n = (n + 15) & ~(size_t)15;
+    if (n > GORT_SEC_UNIT) return gort_sec_units(s, (n + GORT_SEC_UNIT - 1) / GORT_SEC_UNIT);
+    if (!s->cur || (size_t)(s->end - s->cur) < n) { s->cur = gort_sec_units(s, 1); s->end = s->cur + GORT_SEC_UNIT; }
+    void *p = s->cur; s->cur += n;
+    return p;
+}
+/* a count entry in this block's chunk of the type whose ordinary arena is `key`; `hdr` and `n` give the chunk layout (see gort_abody) */
+static gort_ctl *gort_sec_entry(const void *key, size_t hdr, size_t n) {
+    gort_sec *s = gort_sec_cur;
+    gort_sec_typed *t = NULL;
+    for (size_t i = 0; i < s->ntyped; i++) if (s->typed[i].key == key) { t = &s->typed[i]; break; }
+    if (!t) {
+        if (s->ntyped == s->ctyped) {
+            s->ctyped = s->ctyped ? s->ctyped * 2 : 8;
+            s->typed = (gort_sec_typed *)realloc(s->typed, s->ctyped * sizeof *s->typed);
+            if (!s->typed) gort_trap("out of memory");
+        }
+        t = &s->typed[s->ntyped++]; t->key = key; t->cur = t->end = NULL;
+    }
+    if (t->cur == t->end) {
+        char *c = gort_sec_units(s, 1);
+        t->cur = c + hdr; t->end = t->cur + n * sizeof(gort_ctl);
+    }
+    gort_ctl *h = (gort_ctl *)t->cur; t->cur += sizeof(gort_ctl);
+    return h;
+}
+/* a plain memset before the memory is given up may be deleted by the C compiler; this one may not */
+static inline void gort_sec_zero(void *p, size_t n) { memset(p, 0, n); __asm__ __volatile__("" : : "r"(p) : "memory"); }
+/* does `p` belong to this block (not merely to some secured block)? */
+static bool gort_sec_owns(const gort_sec *s, const void *p) {
+    if (!gort_is_sec(p)) return false;
+    size_t u = (size_t)((const char *)p - gort_sec_base) / GORT_SEC_UNIT;
+    for (size_t i = 0; i < s->nruns; i++) if (u - s->runs[i].first < s->runs[i].n) return true;
+    return false;
+}
+static void gort_sec_wipe(gort_sec *s) {
+    for (size_t i = 0; i < s->nruns; i++) {
+        char *p = gort_sec_base + (size_t)s->runs[i].first * GORT_SEC_UNIT;
+        size_t len = (size_t)s->runs[i].n * GORT_SEC_UNIT;
+        GORT_SEC_UNPOISON(p, len);
+        gort_sec_zero(p, len);
+        GORT_SEC_POISON(p, len);                                   /* a handle that outlived its block is an ASan report */
+        pthread_mutex_lock(&gort_sec_mu);
+        memset(gort_sec_used + s->runs[i].first, 0, s->runs[i].n);
+        pthread_mutex_unlock(&gort_sec_mu);
+    }
+    free(s->runs); free(s->typed);
+}
+/* for work that is not the block's own: `reveal`, and the cleanup() of an object that was made outside */
+static inline gort_sec *gort_sec_suspend(void) { gort_sec *s = gort_sec_cur; gort_sec_cur = NULL; return s; }
+static inline gort_sec *gort_sec_outside(const void *p) { gort_sec *s = gort_sec_cur; if (s && !gort_is_sec(p)) gort_sec_cur = NULL; return s; }
+static inline void gort_sec_resume(gort_sec *s) { gort_sec_cur = s; }
+#define GORT_IN_SEC __builtin_expect(gort_sec_cur != NULL, 0)
+#else
+#define GORT_IN_SEC 0
+#define gort_is_sec(p) 0
+#define gort_sec_alloc(n) NULL
+#define gort_sec_entry(key, hdr, n) NULL
+#endif
+
 /* ---- counted objects ---- */
 /* ---- sync blocks: a reader-writer lock in the object header, re-entrant within one call tree, FIFO, and parking.
  *
@@ -314,7 +443,7 @@ static inline void gort_unlock_group(void **a, unsigned char *w, size_t n) {
 }
 
 static inline void *gort_new(size_t size) {
-    gort_ctl *c = (gort_ctl *)calloc(1, sizeof(gort_ctl) + size);
+    gort_ctl *c = GORT_IN_SEC ? (gort_ctl *)gort_sec_alloc(sizeof(gort_ctl) + size) : (gort_ctl *)calloc(1, sizeof(gort_ctl) + size);
     if (!c) gort_trap("out of memory");
     c->strong = 1;
     gort_tlc_add(1);
@@ -330,7 +459,7 @@ static inline void *gort_retain_p(void *p) { if (p) GORT_CTL(p)->strong++; retur
 static inline bool gort_release_last_p(void *p) { return --GORT_CTL(p)->strong == 0; }
 #endif
 static inline bool gort_release_last(void *p) { return __atomic_sub_fetch(&GORT_CTL(p)->strong, 1, __ATOMIC_ACQ_REL) == 0; }
-static inline void gort_free(void *p) { free(GORT_CTL(p)); gort_tlc_add(-1); }
+static inline void gort_free(void *p) { if (!gort_is_sec(p)) free(GORT_CTL(p)); gort_tlc_add(-1); }
 
 /* ---- typed chunk arenas (D18) -------------------------------------------------------------------------------------------------------------
  * A counted object of an ordinary struct lives in a 64 KB-aligned chunk that holds only objects of its own type:
@@ -353,7 +482,8 @@ static inline void gort_free(void *p) { free(GORT_CTL(p)); gort_tlc_add(-1); }
 typedef struct { gort_ctl *cur, *end, *freeh; } gort_arena;
 static inline void *gort_anew(gort_arena *a, size_t n) {
     gort_ctl *h;
-    if (a->freeh) { h = a->freeh; a->freeh = (gort_ctl *)h->strong; }
+    if (GORT_IN_SEC) h = gort_sec_entry(a, GORT_CHDR, n);
+    else if (a->freeh) { h = a->freeh; a->freeh = (gort_ctl *)h->strong; }
     else {
         if (a->cur == a->end) {
             char *c = (char *)aligned_alloc(GORT_CHUNK, GORT_CHUNK);
@@ -369,7 +499,7 @@ static inline void *gort_anew(gort_arena *a, size_t n) {
 static inline void gort_afree(gort_arena *a, void *h, void *body, size_t size) {
     gort_ctl *c = (gort_ctl *)h;
     GORT_POISON(body, size);
-    c->strong = (size_t)a->freeh; a->freeh = c;
+    if (!gort_is_sec(c)) { c->strong = (size_t)a->freeh; a->freeh = c; }
     gort_tlc_add(-1);
 }
 static inline void *gort_abody(void *h, size_t off, size_t size) {
@@ -420,6 +550,7 @@ static inline int gort_pc_class(size_t n) {
     return 64 - __builtin_clzll((unsigned long long)(n - 1)) - 5;
 }
 static void *gort_pool_alloc(size_t n) {       /* n > 0; the block is not zeroed */
+    if (GORT_IN_SEC) return gort_sec_alloc(n);
     int c = gort_pc_class(n);
     if (c < 0) {
         void *p = malloc(n);
@@ -454,7 +585,7 @@ static void *gort_pool_alloc(size_t n) {       /* n > 0; the block is not zeroed
     return p;
 }
 static inline void gort_pool_free(void *p, size_t n) {   /* n is the size it was allocated with */
-    if (!p) return;
+    if (!p || gort_is_sec(p)) return;
     int c = gort_pc_class(n);
     if (c < 0) { free(p); return; }
     *(void **)p = gort_pc_free[c]; gort_pc_free[c] = p;
@@ -523,7 +654,7 @@ static gort_region *gort_rg_enter(gort_region **saved) {
     return r;
 }
 static void gort_rg_free(gort_region *r) {
-    if (r->head) {
+    if (r->head && !gort_is_sec(r->head)) {
         for (gort_rchunk *c = r->head; c; c = c->next) GORT_POISON((char *)c + sizeof(gort_rchunk), GORT_RPAYLOAD);
         r->tail->next = gort_rg_chunks; gort_rg_chunks = r->head;            /* O(1): the whole chunk list goes back at once */
     }
@@ -552,6 +683,10 @@ static void *gort_rg_new_obj(size_t size) {
     size = (size + 15) & ~(size_t)15;
     if (r->cur == NULL || r->cur + size > r->end) {
         gort_rchunk *c = gort_rg_chunks;
+#ifdef GORT_SECURED
+        if (gort_sec_cur) c = (gort_rchunk *)gort_sec_units(gort_sec_cur, 1);
+        else
+#endif
         if (c) gort_rg_chunks = c->next;
         else { c = (gort_rchunk *)aligned_alloc(GORT_CHUNK, GORT_CHUNK); if (!c) gort_trap("out of memory"); }
         c->rg = r; c->next = NULL;
@@ -570,6 +705,20 @@ static inline void gort_rg_chk(const void *owner, const void *v) {
     if (v && GORT_RCHUNK(owner)->rg != GORT_RCHUNK(v)->rg) gort_trap("a region struct field was given a ref into another region");
 }
 
+#ifdef GORT_SECURED
+/* `secured { }`. The current region is set aside too: an object made in a region from outside would not be in the private arena. */
+typedef struct { gort_sec s; gort_sec *outer; gort_region *region; } gort_secblock;
+static inline void gort_sec_enter(gort_secblock *b) {
+    memset(&b->s, 0, sizeof b->s);
+    b->outer = gort_sec_cur; b->region = gort_rg_cur;
+    gort_sec_cur = &b->s; gort_rg_cur = NULL;
+}
+static inline void gort_sec_leave(gort_secblock *b) {
+    gort_sec_cur = b->outer; gort_rg_cur = b->region;
+    gort_sec_wipe(&b->s);
+}
+#endif
+
 typedef struct gort_arr { size_t strong; size_t len; size_t cap; void *data; struct gort_arr *parent; size_t esize; void (*edrop)(void *); } gort_arr;
 
 /* An array header sits after a gort_ctl, so the object lock (`sync (reads xs)`) works on it like on a struct. A view locks its root. */
@@ -581,6 +730,7 @@ static __thread char *gort_as_cur, *gort_as_end;
 static __thread void *gort_as_free;
 static gort_arr *gort_arr_alloc(void) {
     char *s;
+    if (GORT_IN_SEC) return (gort_arr *)((char *)gort_sec_alloc(GORT_ASLOT) + sizeof(gort_ctl));
     if (gort_as_free) { s = (char *)gort_as_free; GORT_UNPOISON(s, GORT_ASLOT); gort_as_free = *(void **)s; }
     else {
         if (gort_as_cur + GORT_ASLOT > gort_as_end) {
@@ -595,6 +745,7 @@ static gort_arr *gort_arr_alloc(void) {
 }
 static inline void gort_arr_slot_free(gort_arr *a) {
     char *s = (char *)GORT_CTL(a);
+    if (gort_is_sec(s)) return;
     *(void **)s = gort_as_free; gort_as_free = s;
     GORT_POISON(s + sizeof(void *), GORT_ASLOT - sizeof(void *));
 }
@@ -704,6 +855,9 @@ static gort_arr *gort_arr_from_c(gort_xarr r, size_t esize, gort_arr **args, siz
     }
     gort_arr *v = gort_arr_new(esize, r.n);
     if (r.n) memcpy(v->data, r.p, r.n * esize);
+#ifdef GORT_SECURED
+    if (gort_sec_cur) gort_sec_zero(r.p, r.n * esize);      /* C's own copy */
+#endif
     free(r.p);
     return v;
 }
@@ -791,25 +945,24 @@ static int gort_jp_str(gort_jp *j, gort_str **out) {
             *out = gort_str_make(j->p, len); j->p = q + 1; return 0;
         }
     }
-    size_t cap = 16, n = 0; uint8_t *b = (uint8_t *)malloc(cap);
-    if (!b) gort_trap("out of memory");
+    size_t cap = 16, n = 0; uint8_t *b = (uint8_t *)gort_pool_alloc(cap);   /* pooled, so in a secured block the scratch is wiped too */
     for (;;) {
-        if (j->p >= j->end) { free(b); return gort_jp_fail(j, "unterminated string"); }
+        if (j->p >= j->end) { gort_pool_free(b, cap); return gort_jp_fail(j, "unterminated string"); }
         uint8_t c = *j->p++;
         if (c == '"') break;
-        if (c < 0x20) { free(b); return gort_jp_fail(j, "control character in string"); }
+        if (c < 0x20) { gort_pool_free(b, cap); return gort_jp_fail(j, "control character in string"); }
         uint8_t tmp[4]; size_t tn = 0;
         if (c == '\\') {
-            if (j->p >= j->end) { free(b); return gort_jp_fail(j, "unterminated string"); }
+            if (j->p >= j->end) { gort_pool_free(b, cap); return gort_jp_fail(j, "unterminated string"); }
             uint8_t e = *j->p++;
             switch (e) {
                 case '"': case '\\': case '/': tmp[tn++] = e; break;
                 case 'b': tmp[tn++] = 8; break; case 'f': tmp[tn++] = 12; break; case 'n': tmp[tn++] = 10; break;
                 case 'r': tmp[tn++] = 13; break; case 't': tmp[tn++] = 9; break;
                 case 'u': {
-                    unsigned u; if (gort_jp_hex4(j, &u)) { free(b); return 1; }
+                    unsigned u; if (gort_jp_hex4(j, &u)) { gort_pool_free(b, cap); return 1; }
                     if (u >= 0xD800 && u < 0xDC00 && j->end - j->p >= 6 && j->p[0] == '\\' && j->p[1] == 'u') {
-                        unsigned lo; j->p += 2; if (gort_jp_hex4(j, &lo)) { free(b); return 1; }
+                        unsigned lo; j->p += 2; if (gort_jp_hex4(j, &lo)) { gort_pool_free(b, cap); return 1; }
                         u = 0x10000 + ((u - 0xD800) << 10) + (lo - 0xDC00);
                     }
                     if (u < 0x80) tmp[tn++] = (uint8_t)u;
@@ -817,14 +970,14 @@ static int gort_jp_str(gort_jp *j, gort_str **out) {
                     else if (u < 0x10000) { tmp[tn++] = 0xE0 | (u >> 12); tmp[tn++] = 0x80 | ((u >> 6) & 0x3F); tmp[tn++] = 0x80 | (u & 0x3F); }
                     else { tmp[tn++] = 0xF0 | (u >> 18); tmp[tn++] = 0x80 | ((u >> 12) & 0x3F); tmp[tn++] = 0x80 | ((u >> 6) & 0x3F); tmp[tn++] = 0x80 | (u & 0x3F); }
                     break; }
-                default: free(b); return gort_jp_fail(j, "bad escape");
+                default: gort_pool_free(b, cap); return gort_jp_fail(j, "bad escape");
             }
         } else tmp[tn++] = c;
-        if (n + tn > (size_t)j->maxstr) { free(b); return gort_jp_fail(j, "string too long"); }
-        if (n + tn > cap) { cap *= 2; b = (uint8_t *)realloc(b, cap); if (!b) gort_trap("out of memory"); }
+        if (n + tn > (size_t)j->maxstr) { gort_pool_free(b, cap); return gort_jp_fail(j, "string too long"); }
+        if (n + tn > cap) { uint8_t *d = (uint8_t *)gort_pool_alloc(cap * 2); memcpy(d, b, n); gort_pool_free(b, cap); b = d; cap *= 2; }
         memcpy(b + n, tmp, tn); n += tn;
     }
-    *out = gort_str_make(b, n); free(b); return 0;
+    *out = gort_str_make(b, n); gort_pool_free(b, cap); return 0;
 }
 /* an object key, left in place: no escapes are interpreted, a key with a backslash never matches a field */
 static int gort_jp_key(gort_jp *j, const uint8_t **k, size_t *n) {

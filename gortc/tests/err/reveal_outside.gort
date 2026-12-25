@@ -1,0 +1,3 @@
+// error: only used inside a `secured { }` block
+package t
+fn main() { println(reveal("a")) }

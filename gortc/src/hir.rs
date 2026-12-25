@@ -263,6 +263,8 @@ pub enum TS {
     Scope(TBlock),
     /// `region { }` (D20)
     Region(TBlock),
+    /// `secured { }` (D21)
+    Secured(TBlock),
     /// the first assignment of a global, which holds nothing to drop yet
     SetGlobal(usize, TExpr),
     /// throw a new exception object of this exception struct

@@ -1,0 +1,48 @@
+// warning: 14:1: warning: `Direct.what` carries data out of a secured block: it is copied before the wipe
+// warning: 19:1: warning: `Deep.what` carries data out of a secured block through `middle`
+// warning: 23:1: warning: `Again.what` carries data out of a secured block
+// warning: 27:1: warning: `Passed.what` carries data out of a secured block through `pass`
+// no-warning: Outside
+// no-warning: Revealed
+// no-warning: Scalar
+// no-warning: Caught
+package t
+exception Direct { what: String }
+exception Deep { what: Array<u8> }
+fn key(): String { return "k" + str(1) }
+fn a() throws Direct {
+    secured { throw Direct(key()) }
+}
+fn deep() throws Deep { throw Deep("s".toBytes()) }
+fn middle() throws Deep { deep() }
+fn b() throws Deep {
+    secured { middle() }
+}
+exception Again { what: String }
+fn c() throws Again {
+    secured { try { throw Again(key()) } catch (e: Again) { throw e } }
+}
+exception Passed { what: String }
+fn pass(s: String) throws Passed { throw Passed(s) }
+fn d() throws Passed { secured { pass(key()) } }
+// what came from before the block, a literal, a `reveal`, a scalar and what is caught inside raise no warning
+exception Outside { what: String }
+exception Revealed { what: String }
+exception Scalar { code: i64 }
+exception Caught { what: String }
+fn outside(s: String) throws Outside { throw Outside(s) }
+fn quiet(user: String) throws Outside, Revealed, Scalar {
+    secured { throw Outside(user) }
+    secured { outside(user) }
+    secured { throw Outside("fixed") }
+    secured { throw Revealed(reveal(key())) }
+    secured { throw Scalar(key().length() as i64) }
+    secured { try { throw Caught(key()) } catch (e: Caught) { } }
+}
+fn main() {
+    try { a() } catch (e: Direct) { }
+    try { b() } catch (e: Deep) { }
+    try { c() } catch (e: Again) { }
+    try { d() } catch (e: Passed) { }
+    try { quiet("u") } catch (e: Exception) { }
+}

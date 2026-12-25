@@ -1,0 +1,5 @@
+// error: calls a function value
+package t
+fn one() { }
+fn run(f: fn()) { f() }
+fn main() { secured { run(one) } }

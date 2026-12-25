@@ -630,7 +630,7 @@ impl<'a> Cx<'a> {
                 self.escape_in_block(b, &[]);
                 self.block(b);
             }
-            TS::Block(b) | TS::Scope(b) | TS::Region(b) => self.block(b),
+            TS::Block(b) | TS::Scope(b) | TS::Region(b) | TS::Secured(b) => self.block(b),
             TS::Labeled(i) => self.stmt(i),
             TS::Try(b, cs) => {
                 self.block(b);

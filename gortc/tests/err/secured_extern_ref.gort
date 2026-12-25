@@ -1,0 +1,6 @@
+// error: may keep its ref Box argument
+package t
+struct Box { name: String, items: Array<i64> }
+extern fn keep(b: ref Box)
+fn main() { secured { ref Box b = new Box { name: "", items: Array<i64>() }
+ keep(b) } }

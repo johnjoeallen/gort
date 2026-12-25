@@ -1,0 +1,5 @@
+// error: may keep its fn
+package t
+extern fn spawnTask(body: fn())
+fn work() { }
+fn main() { secured { spawn work() } }

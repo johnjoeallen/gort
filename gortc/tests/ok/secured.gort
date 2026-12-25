@@ -1,0 +1,101 @@
+package t
+// D21: everything allocated inside `secured { }` comes from a private arena that is wiped when the block is left. Scalars are assigned out;
+// anything larger leaves through `reveal`.
+exception BadKey
+struct Key { bytes: Array<u8>, name: String, next: ref Key? }
+struct Doc { user: String }
+struct Guard {
+    who: String
+    fn cleanup() { println("cleanup " + who) }
+}
+region struct Cell { next: ref Cell?, v: i64 }
+
+fn label(n: i64): String { return "key-" + str(n) }
+fn chain(n: usize): u64 {
+    var head: ref Key? = null
+    var i: usize = 0
+    while (i < n) {
+        ref Key k = new Key { bytes: Array<u8>(), name: label(i as i64), next: head }
+        head = k
+        i += 1
+    }
+    var sum: u64 = 0
+    var p = head
+    while (p != null) {
+        sum += p.name.length() as u64
+        p = p.next
+    }
+    return sum
+}
+fn check(n: i64): bool throws BadKey {
+    if (n < 0) { throw BadKey() }
+    return label(n) == "key-7"
+}
+fn early(prefix: String): i64 {
+    var i = 0
+    while (i < 5) {
+        secured {
+            let msg = prefix + str(i)
+            i += 1
+            if (msg == "p1") { continue }
+            if (msg == "p3") { return msg.length() as i64 }
+        }
+    }
+    return 0
+}
+
+fn main() {
+    var ok = false
+    var sum: u64 = 0
+    var token = ""
+    var copy = Array<u8>()
+    let prefix = "key-" + "7"
+    secured {
+        let msg = label(7)
+        ok = msg == prefix
+        sum = chain(300)
+        var a = Array<u8>()
+        var j = 0
+        while (j < 100000) { a.append(65 as u8) ; j += 1 }   // larger than a chunk: its own run of units
+        sum += a.length() as u64
+        let m = new Map<String, i64> {}
+        m.put(msg, 1)
+        m.put(prefix, 2)
+        sum += (m.get(prefix) ?? 0) as u64
+        token = reveal(msg + "!")
+        copy = reveal(a[0..3])
+        let g = new Guard { who: label(1) }
+    }
+    println(ok)
+    println(sum)
+    println(token)
+    println(copy.length())
+    // an exception thrown by a callee is caught inside the block, and a NullValue too
+    var caught = 0
+    secured {
+        try { ok = check(-1) } catch (e: BadKey) { caught += 1 }
+        try { ok = check(7) } catch (e: BadKey) { caught += 1 }
+        let k = new Key { bytes: Array<u8>(), name: "x", next: null }
+        try { println(k.next.name) } catch (e: NullValue) { caught += 1 }
+    }
+    println(ok)
+    println(caught)
+    println(early("p"))
+    // json, regions and a nested block all use the arena
+    var n: i64 = 0
+    secured {
+        let text = "{\"user\": \"a\\tb and a long enough string to grow the scratch buffer\"}".toBytes()
+        try { let d = json.parse<Doc>(text) ; n += d.user.length() as i64 } catch (e: JsonError) { n = -1 }
+        region {
+            ref Cell c = new Cell { v: 5 }
+            c.next = new Cell { v: 6 }
+            n += c.v
+        }
+        secured {
+            let inner = label(2)
+            n += inner.length() as i64
+        }
+        n += label(3).length() as i64
+    }
+    println(n)
+}

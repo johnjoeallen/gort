@@ -1,0 +1,7 @@
+// error: which stores a handle into what it is given
+package t
+struct Box { name: String, items: Array<i64> }
+fn set(b: ref Box) { b.name = "a" + str(1) }
+fn outer(b: ref Box) { set(b) }
+fn main() { ref Box b = new Box { name: "", items: Array<i64>() }
+ secured { outer(b) } }

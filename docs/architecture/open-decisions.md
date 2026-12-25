@@ -371,7 +371,7 @@ fn treeCheck(depth: usize): i64 {
 
 ## D21. Secured blocks: confined allocation, wiped on exit
 
-*Status: proposal. Nothing is built, and none of the rules below is decided.*
+*Status: v1 is built in gortc (`secured { }` and `reveal(x)`; `src/secure.rs`, the arena in `gort_rt0.h`, `tests/ok/secured*.gort`, `tests/err/secured_*.gort`, `tests/err/reveal_*.gort`). The sections up to "v1 as built" are the proposal; where they differ, that section is what the compiler does.*
 
 **Problem.** Keys, passwords and the strings built from them stay in freed heap memory until something else overwrites it, and any code can keep a handle to them. A program needs a way to say that what it allocates while handling a secret does not survive the handling.
 
@@ -414,8 +414,15 @@ secured {
 - *Reuse D20 regions and wipe when the last hold goes.* A stray hold delays the wipe without limit, and regions hold no strings or arrays.
 - *Zero every freed block everywhere.* No language change, but every program pays for it and nothing stops a handle being kept.
 
-**Recommendation.** Build v1 with rules 1 to 5, allow parking (reading a secret from a socket needs it) and forbid `spawn` inside.
+**v1 as built.**
+- *Syntax:* `secured { }`; `reveal(x)` takes a `String` or an array of plain values and returns a copy made outside the arena.
+- *Arena:* found at run time through a per-vthread current arena, so functions are not compiled twice. All secured memory comes from one reserved 1 GiB range, so every free path tells it apart by address. Nothing is reused inside a block: its memory grows with everything it allocates until it ends. Units are `mlock`ed (best effort) and excluded from core dumps. Programs with no `secured` block compile none of this.
+- *Escape rule:* no handle is stored into anything declared or made outside the block, except a `reveal(..)` result or a literal assigned directly; a handle cannot be returned. Appending to, growing, `copyFrom` into or removing from an outer array are rejected. Writing a scalar is allowed anywhere. "Outside" is found by merging object graphs (each variable stands for everything reachable from it), with a summary per function for callees. It is coarse: a local object that was given an outer object cannot be appended to afterwards.
+- *Callees:* inferred. A call through a function value is rejected (no function type syntax for it yet), so `spawn` and callbacks are too. A `cleanup()` of a type made in the block is checked like any callee; the `cleanup()` of an outside object that dies inside the block runs with the arena set aside.
+- *C:* there are no FFI contracts yet. A C function may be lent a `String`, a plain array and its own receiver; `ref` arguments, function values, arrays of handles, and any handle given to a method of a generic `extern` type (a container) are rejected. A C function that keeps a `String` or array it was lent is **not** detected, and after the block it holds wiped or reused memory: this is a memory-safety error, not only a missed wipe.
+- *Exceptions:* one not caught inside passes through the edge of the block like through any other: the arena is wiped, and the enclosing `try` or the caller takes it, under the usual `throws` rules (NullValue included). If the exception object is in the arena, it is first copied out, field by field, so what was passed to it survives the wipe. This makes its fields an exit for data without a `reveal`, so the compiler warns for each `String` or array field that may carry data made inside the block, through callees too. Only a `reveal(..)`, a literal, or a place rooted in something from before the block is taken as not made inside; a local alias of an outside value is warned about. What the runtime or C raises itself is not followed; a `JsonError` message holds fixed text and a byte offset, not the input. A field may be what `reveal` takes, a plain value, or an optional of either; an exception with any other field, or with a `cleanup()`, must be caught inside. `throws Exception` therefore needs every exception in the program to qualify.
+- *Nesting and regions:* each nested block has its own arena. The current region is set aside, so a `region struct` inside needs its own `region { }` inside, also in callees.
 
-**Open.** The keyword (`secured`); the form of `reveal` and what types it accepts; whether functions are compiled twice (normal and secured) or find the arena at run time; how an exception thrown inside carries a message out; whether nested blocks each get an arena; whether to scrub the stack.
+**Not done.** Stack scrubbing; wiping on a trap (the process ends and the kernel reclaims the pages).
 
 **Found on the way.** D20's current region was per OS thread, so a `region` block that parked could allocate into another vthread's region and trap. The scheduler now saves and restores it for each vthread (`tests/ok/region_park.gort`). A secured arena needs the same treatment.

@@ -1,0 +1,4 @@
+// error: which stores a handle
+package t
+fn main() { let m = new Map<String, i64> {}
+ secured { m.put("a" + str(1), 1) } }

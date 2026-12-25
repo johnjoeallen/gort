@@ -1,0 +1,61 @@
+package t
+// D21: an exception passes through the edge of a `secured` block like any other: the arena is wiped, what the exception carries is copied
+// out first, and the enclosing `try` or the caller takes it. `stash` breaks the borrow promise on purpose, to look at the memory afterwards.
+extern fn stash(a: Array<u8>)
+extern fn peek(): i64                                  // the sum of the bytes at the stashed pointer
+exception Bad { why: String, data: Array<u8>, note: String?, code: i64 }
+struct Key { name: String, next: ref Key? }
+struct Doc { user: String }
+
+fn label(n: i64): String { return "key-" + str(n) }
+fn fail(n: i64) throws Bad {
+    var a = "a secret".toBytes()
+    stash(a)
+    assert(peek() != 0)
+    throw Bad(label(n), a, "note " + str(n), n)
+}
+// no `try` here: the exception leaves the function
+fn escapes(n: i64) throws Bad { secured { fail(n) } }
+fn show(why: String, data: Array<u8>, note: String?, code: i64) {
+    println(why + " " + str(data.length()) + " " + str(data[0]) + " " + (note ?? "none") + " " + str(code))
+}
+fn early(): i64 {
+    var n: i64 = 0
+    var i = 0
+    while (i < 3) {
+        try {
+            secured {
+                let s = label(i)
+                i += 1
+                throw Bad(s, Array<u8>(), null, i)
+            }
+        } catch (e: Bad) { n += e.code + e.why.length() as i64 }
+    }
+    return n
+}
+fn missing() throws NullValue {
+    secured {
+        let k = new Key { name: label(1), next: null }
+        println(k.next.name)
+    }
+}
+fn main() {
+    try { escapes(1) } catch (e: Bad) { println(peek()) ; show(e.why, e.data, e.note, e.code) }
+    try {
+        secured {
+            try { fail(2) } catch (e: Bad) { throw e }          // rethrown across the edge
+        }
+    } catch (e: Exception) { println(peek()) }
+    try {
+        secured { secured { fail(3) } }                         // two edges
+    } catch (e: Bad) { println(peek()) ; show(e.why, e.data, e.note, e.code) }
+    secured {
+        // an inner block lets it out into the block around it
+        try { secured { fail(4) } } catch (e: Bad) { println(e.why) }
+    }
+    println(early())
+    try { missing() } catch (e: NullValue) { println("null") }
+    try {
+        secured { let d = json.parse<Doc>("not json at all".toBytes()) }
+    } catch (e: JsonError) { println(e.message.length() > 0) }
+}

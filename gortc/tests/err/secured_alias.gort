@@ -1,0 +1,6 @@
+// error: stores a handle into an object
+package t
+struct Box { name: String, items: Array<i64> }
+fn main() { ref Box b = new Box { name: "", items: Array<i64>() }
+ secured { let c = b
+ c.name = "a" + str(1) } }

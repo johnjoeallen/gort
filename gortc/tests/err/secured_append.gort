@@ -1,0 +1,5 @@
+// error: appends to it
+package t
+fn main() { var out = Array<u8>()
+ secured { out.append(1 as u8) }
+ println(out.length()) }

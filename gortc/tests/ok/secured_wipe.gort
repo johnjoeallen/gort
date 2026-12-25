@@ -1,0 +1,23 @@
+package t
+// D21: the arena is zeroed when the block is left. `stash` breaks the borrow promise on purpose (it keeps the pointer), which is how the test
+// can look at the memory afterwards. A block run again gets the same units, zeroed.
+extern fn stash(a: Array<u8>)
+extern fn peek(): i64                                  // the sum of the bytes at the stashed pointer
+fn fill(): bool {
+    var ok = false
+    secured {
+        var a = "a secret".toBytes()
+        stash(a)
+        ok = peek() != 0
+        var big = Array<u8>()
+        var i = 0
+        while (i < 70000) { big.append(7 as u8) ; i += 1 }
+    }
+    return ok
+}
+fn main() {
+    println(fill())
+    println(peek())
+    println(fill())
+    println(peek())
+}

@@ -1,0 +1,5 @@
+// error: this calls `note`, which calls `put`
+package t
+let seen = new Map<String, i64> {}
+fn note(s: String) { seen.put(s, 1) }
+fn main() { secured { note("a" + str(1)) } }

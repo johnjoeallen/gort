@@ -653,6 +653,10 @@ impl Parser {
             self.bump();
             return Ok(mk(StmtKind::Region(self.block()?)));
         }
+        if self.is_kw("secured") && matches!(&self.peek_at(1).tok, Tok::Sym(x) if *x == "{") {
+            self.bump();
+            return Ok(mk(StmtKind::Secured(self.block()?)));
+        }
         if self.is_kw("mutate") {
             return self.err(&t, "`mutate` is gone: lock an object for writing with `sync (writes x) { }`".to_string());
         }

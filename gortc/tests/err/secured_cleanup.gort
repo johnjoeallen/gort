@@ -1,0 +1,6 @@
+// error: this calls `cleanup`, which calls `put`
+package t
+let seen = new Map<String, i64> {}
+struct G { who: String
+ fn cleanup() { seen.put(who, 1) } }
+fn main() { secured { let g = new G { who: "a" + str(1) } } }

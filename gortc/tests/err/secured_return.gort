@@ -1,0 +1,4 @@
+// error: a secured block cannot return a handle
+package t
+fn f(): String { secured { return "a" + str(1) } }
+fn main() { println(f()) }

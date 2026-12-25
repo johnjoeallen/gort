@@ -1,0 +1,35 @@
+package t
+// D21: the current arena is per vthread. Two vthreads on one worker park inside their own blocks; what each allocates afterwards must come
+// from its own arena, whichever of them ran or left its block in between.
+exception IoError
+extern fn spawnWorker(core: usize, body: fn())
+extern fn spawnTask(body: fn())
+extern parks fn yield()
+struct Note { text: String, next: ref Note? }
+fn first() {
+    var n: usize = 0
+    secured {
+        ref Note a = new Note { text: "a" + str(1), next: null }
+        yield()                              // second() enters its block and parks
+        a.next = new Note { text: "a" + str(2), next: null }
+        n = a.text.length()
+    }
+    println("first " + str(n))
+}
+fn second() {
+    var n: usize = 0
+    secured {
+        ref Note b = new Note { text: "b" + str(10), next: null }
+        yield()
+        yield()                              // first() has left its block by now
+        b.next = new Note { text: "b" + str(20), next: null }
+        n = b.text.length()
+    }
+    println("second " + str(n))
+}
+fn main() {
+    spawnWorker(0, fn() {
+        spawn first()
+        spawn second()
+    })
+}

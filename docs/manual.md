@@ -208,6 +208,40 @@ An `aspect` holds advice (`@before`, `@after`, `@afterReturning`, `@afterThrowin
 
 Errors are exceptions, declared with `throws`. `throw Name(args)` needs a declared exception (the compiler reports a throw that is not declared as `may be thrown here`). A function with a result must return on every path (`may end without returning a value`). This section is thin: the full exception rules are not yet written up here.
 
+## Secured blocks
+
+A `secured { }` block is for code that handles keys and passwords. Everything allocated while it runs, in the functions it calls too, comes from a private arena that is zeroed when the block is left, by any path.
+
+```
+var ok = false
+var token = ""
+secured {
+    let key = loadKey(path)          // in the private arena
+    let msg = prefix + user          // so is this concatenation
+    ok = verify(key, msg)            // a scalar may be assigned out
+    token = reveal(sign(key, msg))   // anything larger leaves only through reveal
+}                                    // arena zeroed here
+```
+
+The compiler rejects whatever would keep a handle past the block: storing one into something from outside (directly, through an alias or in a callee), returning one, `spawn`, calls through function values, and C functions that may keep what they are given. Parking is allowed.
+
+An exception needs no special handling: one not caught inside the block wipes the arena on its way through, then goes to the enclosing `try` or out of the function, which declares it in `throws` as usual. What was passed to the exception is copied out first, so it survives the wipe: **do not put a secret in an exception.**
+
+```
+fn login(user: String) throws Denied {
+    secured {
+        let key = loadKey(user)
+        if (!check(key)) { throw Denied(user) }   // wiped, then Denied carries `user` to the caller
+    }
+}
+```
+
+The compiler warns when a `String` or array made inside the block leaves this way. `reveal(..)` around the value says it is meant, and silences the warning; for a throw inside a callee, where `reveal` cannot be written, catch it in the block and throw again with `reveal`. Values from before the block, literals and scalars raise no warning.
+
+An exception that may leave a block can have fields of plain values, `String`, arrays of plain values and optionals of these, and no `cleanup()`. Any other must be caught inside.
+
+Limits: the stack and registers are not scrubbed; a secret already held in an outside `String` is not erased (read it inside the block); kernel and C library buffers and swap are out of reach; and code can copy a secret out one scalar at a time. **A C function that keeps a `String` or array it was lent is not detected, and is left pointing at wiped memory.** Memory is not reused until the block ends, so keep blocks short. The full rules are in [D21](architecture/open-decisions.md#d21-secured-blocks-confined-allocation-wiped-on-exit).
+
 ## 9. Keeping this page current
 
 When a change touches a rule above:

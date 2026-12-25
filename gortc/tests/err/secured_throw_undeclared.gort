@@ -1,0 +1,5 @@
+// error: `Bad` may be thrown here; catch it or add it to this function's `throws`
+package t
+exception Bad
+fn f() { secured { throw Bad() } }
+fn main() { f() }

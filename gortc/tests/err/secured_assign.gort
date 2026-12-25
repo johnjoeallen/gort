@@ -1,0 +1,5 @@
+// error: assigns a handle to `out`
+package t
+fn main() { var out = ""
+ secured { out = "a" + str(1) }
+ println(out) }

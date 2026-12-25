@@ -1,0 +1,6 @@
+// error: `Bad` may leave a secured block here, but its `who` (ref Key) cannot be copied out of it; catch it inside
+package t
+struct Key { name: String }
+exception Bad { who: ref Key }
+fn f() throws Bad { secured { throw Bad(new Key { name: "a" + str(1) }) } }
+fn main() { try { f() } catch (e: Bad) { } }

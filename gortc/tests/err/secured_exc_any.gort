@@ -1,0 +1,6 @@
+// error: `Bad` may leave a secured block here, but its `parts`
+package t
+exception Bad { parts: Map<String, i64> }
+fn g() throws Exception { throw Bad(new Map<String, i64> {}) }
+fn f() throws Exception { secured { g() } }
+fn main() { try { f() } catch (e: Exception) { } }

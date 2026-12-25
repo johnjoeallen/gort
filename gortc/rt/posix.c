@@ -61,6 +61,7 @@ void gort_rt_arr_release(gort_arr *a);
 int gort_rt_throw_io(void);
 void gort_rt_exit_hook(void);
 void *gort_rt_region_swap(void *r) __attribute__((weak));   /* gort_rt0.h: the current `region { }`; weak for older copies of it (bench/ablation) */
+void *gort_rt_sec_swap(void *s) __attribute__((weak));      /* gort_rt0.h: the current `secured { }`; only in programs that have one */
 
 /* the objects behind the handles: the compiler's `char _empty` is the first byte of these */
 /* A connection made on a worker stays registered with that worker's epoll set for its whole life (edge-triggered, read and write), so waiting for it
@@ -88,6 +89,7 @@ struct vt {
     size_t nchild;               /* children spawned and not yet finished */
     unsigned child_done;         /* children that finished since the last waitAny returned */
     void *region;                /* its innermost `region { }` while it is not running */
+    void *secured;               /* and its innermost `secured { }` */
     bool in_any, wait_all, zombie;   /* parked in waitAny / joinChildren; finished but still has live children */
 };
 struct sched {
@@ -167,8 +169,10 @@ static void sched_run(void) {
             S->head = v->next; if (!S->head) S->tail = NULL;
             S->cur = v;
             if (gort_rt_region_swap) gort_rt_region_swap(v->region);
+            if (gort_rt_sec_swap) gort_rt_sec_swap(v->secured);
             VT_RESUME(v);
             if (gort_rt_region_swap) v->region = gort_rt_region_swap(NULL);
+            if (gort_rt_sec_swap) v->secured = gort_rt_sec_swap(NULL);
             S->cur = NULL;
             if (v->done) vt_finished(v);
             drain_inbox();
