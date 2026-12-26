@@ -471,7 +471,8 @@ With the wipe at block end switched off in the generated C, `secured` took 1.04 
 | Workload | ordinary | `heap` | `stack` |
 |---|---|---|---|
 | request-like block, per request | 0.95 us | 1.07 us | 1.06 us |
-| 3 M temporary strings: time, peak | 84 ms, 1.9 MB | 86 ms, 2.0 MB | 110 ms, 142 MB |
+| 3 M strings `"item " + str(i)`, freed out of order: time, peak | 85 ms, 1.9 MB | 87 ms, 1.9 MB | 111 ms, 142 MB |
+| the same with `let n = str(i)` first, so freed in order | 83 ms, 1.8 MB | 87 ms, 1.8 MB | 88 ms, 1.9 MB |
 
 The strings grow because `"item " + str(i)` frees the number while the joined string is newer. A version that freed nothing and did not count Strings measured 0.98 us on the request and 283 MB on the strings; it was replaced, to keep in-order flows flat.
 

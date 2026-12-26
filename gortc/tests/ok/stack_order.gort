@@ -11,7 +11,9 @@ fn inOrder(rounds: i64): i64 {
         ref Pair p = new Pair { a: i, b: i }
         let b = str(i + 1)
         let xs = "abc".toBytes()
-        sum += a.length() as i64 + b.length() as i64 + xs.length() as i64 + p.a
+        let n = str(i)                           // a joined string, its part kept in a variable so that it is freed after the result
+        let joined = "item " + n
+        sum += joined.length() as i64 + a.length() as i64 + b.length() as i64 + xs.length() as i64 + p.a
         i += 1
     }
     return sum
