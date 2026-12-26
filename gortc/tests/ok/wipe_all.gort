@@ -1,0 +1,65 @@
+package t
+// D21: leaving a `secured` block zeroes only what it wrote, so every place a block can write is tried here: the bump chunk (strings, arrays),
+// more than one of them, the typed chunks of objects, region chunks, a large piece, and a `stack` block that took its newest allocation back.
+// The marker is the bytes "SECRETXY", as a string and as an i64.
+extern fn mark(a: Array<u8>)
+extern fn found(): i64
+struct Key { a: i64, b: i64, next: ref Key? }
+region struct Cell { v: i64 }
+fn secret(): i64 { return 6437988324035741011 }
+fn start() {
+    var a = "x".toBytes()
+    mark(a)
+}
+struct Text { s: String, next: ref Text? }
+fn strings(n: i64) {
+    ref Text head = new Text { s: "SECRETXY0", next: null }
+    var i: i64 = 1
+    while (i < n) { head = new Text { s: "SECRETXY" + str(i), next: head } ; i += 1 }
+    assert(found() >= n - 1)
+}
+fn objects(n: i64) {
+    ref Key head = new Key { a: secret(), b: secret(), next: null }
+    var i: i64 = 1
+    while (i < n) { head = new Key { a: secret(), b: secret(), next: head } ; i += 1 }
+    assert(found() >= 2 * n)
+}
+fn cells() {
+    region {
+        ref Cell c = new Cell { v: secret() }
+        assert(found() >= 1)
+    }
+}
+fn large() {
+    var big = Array<u8>()
+    var i = 0
+    while (i < 20000) {
+        let w = "SECRETXY".toBytes()
+        var j = 0
+        while (j < 8) { big.append(w[j]) ; j += 1 }
+        i += 1
+    }
+    assert(found() >= 20000)
+}
+fn popped() {
+    var i = 0
+    while (i < 100) { let s = "SECRETXY" + str(i) ; i += 1 }     // each is the newest when it is dropped, or lies under one that is
+}
+fn main() {
+    secured { start() ; strings(5) }
+    println(found())
+    secured { strings(5000) }                                    // several bump chunks
+    println(found())
+    secured { objects(3) }
+    println(found())
+    secured { objects(5000) }                                    // several typed chunks
+    println(found())
+    secured { cells() }
+    println(found())
+    secured { large() }
+    println(found())
+    secured { stack { popped() } }
+    println(found())
+    secured { stack { objects(5000) ; strings(10) } }
+    println(found())
+}

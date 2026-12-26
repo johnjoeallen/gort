@@ -462,7 +462,9 @@ After the per-drop zeroing was removed and `stack { }` added (a later run, so co
 | 3 M temporary strings: peak memory | | 1.9 MB | 142 MB | 1.9 MB |
 | same: time | | 87 ms | 111 ms | 85 ms |
 
-With the wipe at block end switched off in the generated C, `secured` took 1.04 us, the same as `heap`. So the cost of `secured` here is the final wipe, which zeroes each 64 KB unit whole however little of it was used. Wiping only the used part is the next thing to try (not done).
+With the wipe at block end switched off in the generated C, `secured` took 1.04 us, the same as `heap`. So the cost of `secured` here is the final wipe, which zeroes each 64 KB unit whole however little of it was used. **Wiping only what was written** (done since that table): each unit records how far its block wrote, typed chunks are wiped up to the entries and bodies handed out, and anything not tracked is wiped whole. `secured` went from 1.73 us to 1.08 us per request, the same as `heap`. `tests/ok/wipe_all.gort` searches the arena for a marker after each kind of write.
+
+**Where the `heap` gap is** (`perf stat`, per request): the ordinary loop runs 24,148 instructions in 5,332 cycles, `heap` 27,703 in 5,840. Removing the arena lookups (an experiment valid only with one arena) saves 1,231 of the 3,555 extra instructions but only 59 of the 508 extra cycles, so finding the arena is about an eighth of the gap in time. The rest is spread over the arena's allocate and free path and has not been broken down.
 
 **Conclusion on `stack { }`.** Not faster than `heap { }`, and it grows without bound in loops: in `"item " + str(i)` the temporary is dropped while something newer exists, so it is never taken back. A drop still has to find the owning arena, which is the same work `heap` does. A real stack discipline would need the releases not to be emitted at all, meaning a second compiled copy of every function called from such a block.
 

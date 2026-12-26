@@ -90,7 +90,7 @@ static inline size_t gort_chk(size_t i, size_t len) {
 #define GORT_SEC_CACHE 64              /* units a thread keeps for its next arena, so entering a block takes no lock */
 enum { GORT_ARENA_SECURED, GORT_ARENA_HEAP, GORT_ARENA_STACK };
 typedef struct { uint32_t first, n; } gort_sec_run;
-typedef struct { const void *key; char *cur, *end; void *freeh; } gort_sec_typed;
+typedef struct { const void *key; char *cur, *end; void *freeh; char *high; size_t n, size; } gort_sec_typed;  /* `high`: the furthest a stack arena's `cur` went */
 typedef struct gort_sec {
     char *cur, *end;                                       /* the bump chunk for everything that is not a typed or region chunk */
     struct gort_sec *up;                                   /* the arena around this one, or NULL for the ordinary heap */
@@ -112,6 +112,7 @@ static unsigned char gort_sec_used[GORT_SEC_UNITS];
 static size_t gort_sec_low;                                /* no free unit below this one */
 static gort_sec *gort_sec_owner[GORT_SEC_UNITS];
 static unsigned char gort_sec_locked[GORT_SEC_UNITS];      /* already `mlock`ed: nothing unlocks a unit, so once is enough */
+static uint32_t gort_sec_high[GORT_SEC_UNITS];             /* how much of a single unit its holder wrote: all a wipe has to zero */
 static __thread uint32_t gort_sec_cache[GORT_SEC_CACHE];
 static __thread unsigned gort_sec_ncache;
 static pthread_key_t gort_sec_key;
@@ -173,6 +174,7 @@ static char *gort_sec_units(gort_sec *s, size_t n) {
     }
     s->runs[s->nruns].first = (uint32_t)first; s->runs[s->nruns].n = (uint32_t)n; s->nruns++;
     for (size_t i = 0; i < n; i++) gort_sec_owner[first + i] = s;
+    gort_sec_high[first] = GORT_SEC_UNIT;                          /* the whole of it, until its holder knows better */
     GORT_SEC_UNPOISON(p, n * GORT_SEC_UNIT);                       /* poisoned when the last holder gave it back */
     return p;
 }
@@ -183,7 +185,7 @@ static void gort_sec_drop_run(gort_sec *s, gort_sec_run r) {
     char *p = gort_sec_base + (size_t)r.first * GORT_SEC_UNIT;
     size_t len = (size_t)r.n * GORT_SEC_UNIT;
     GORT_SEC_UNPOISON(p, len);
-    if (s->wipe) gort_sec_zero(p, len);
+    if (s->wipe) gort_sec_zero(p, r.n == 1 ? gort_sec_high[r.first] : len);
     else if (r.n > 1) (void)madvise(p, len, MADV_DONTNEED);              /* a large block goes back to the system */
     GORT_SEC_POISON(p, len);                                       /* a handle that outlived its block is an ASan report */
     if (r.n == 1 && gort_sec_ncache < GORT_SEC_CACHE) {
@@ -202,6 +204,13 @@ static void gort_sec_release_units(gort_sec *s, const void *p) {
         return;
     }
 }
+/* the bump chunk has been written up to `s->cur`; a stack arena may be about to move that back */
+static inline void gort_sec_mark(gort_sec *s) {
+    if (!s->cur) return;
+    size_t u = gort_sec_unit_of(s->end - GORT_SEC_UNIT);
+    uint32_t used = (uint32_t)(s->cur - (s->end - GORT_SEC_UNIT));
+    if (used > gort_sec_high[u]) gort_sec_high[u] = used;
+}
 /* n bytes, 16-byte aligned; their contents are not defined */
 static void *gort_sec_bump(size_t n) {
     gort_sec *s = gort_sec_cur;
@@ -210,7 +219,11 @@ static void *gort_sec_bump(size_t n) {
     void *p;
     if (n > GORT_SEC_UNIT) p = gort_sec_units(s, (n + GORT_SEC_UNIT - 1) / GORT_SEC_UNIT);
     else {
-        if (!s->cur || (size_t)(s->end - s->cur) < n) { s->cur = gort_sec_units(s, 1); s->end = s->cur + GORT_SEC_UNIT; }
+        if (!s->cur || (size_t)(s->end - s->cur) < n) {
+            gort_sec_mark(s);
+            s->cur = gort_sec_units(s, 1); s->end = s->cur + GORT_SEC_UNIT;
+            gort_sec_high[gort_sec_unit_of(s->cur)] = 0;           /* counted by gort_sec_mark */
+        }
         p = s->cur; s->cur += n;
         GORT_SEC_UNPOISON(p, n);                                   /* a stack arena may have taken it back before */
     }
@@ -226,6 +239,7 @@ static void *gort_sec_alloc(size_t n) {
 static inline void gort_sec_pop(gort_sec *s, void *p, size_t n) {
     n = (n + 15) & ~(size_t)15;
     if ((char *)p + n != s->cur) return;
+    gort_sec_mark(s);
     s->cur = (char *)p;
     GORT_SEC_POISON(p, n);
 }
@@ -263,11 +277,11 @@ static gort_sec_typed *gort_sec_type(gort_sec *s, const void *key) {
         s->typed = t; s->ctyped = c;
     }
     gort_sec_typed *t = &s->typed[s->ntyped++];
-    t->key = key; t->cur = t->end = NULL; t->freeh = NULL;
+    t->key = key; t->cur = t->end = t->high = NULL; t->freeh = NULL;
     return t;
 }
 /* a count entry in this arena's chunk of the type whose ordinary arena is `key`; `hdr` and `n` give the chunk layout (see gort_abody) */
-static gort_ctl *gort_sec_entry(const void *key, size_t hdr, size_t n) {
+static gort_ctl *gort_sec_entry(const void *key, size_t hdr, size_t n, size_t size) {
     gort_sec *s = gort_sec_cur;
     gort_sec_typed *t = gort_sec_type(s, key);
     gort_ctl *h = (gort_ctl *)t->freeh;
@@ -275,6 +289,7 @@ static gort_ctl *gort_sec_entry(const void *key, size_t hdr, size_t n) {
     if (t->cur == t->end) {
         char *c = gort_sec_units(s, 1);
         t->cur = c + hdr; t->end = t->cur + n * sizeof(gort_ctl);
+        t->high = t->cur; t->n = n; t->size = size;
     }
     h = (gort_ctl *)t->cur; t->cur += sizeof(gort_ctl);
     return h;
@@ -283,12 +298,27 @@ static void gort_sec_efree(const void *key, gort_ctl *h, void *body, size_t size
     gort_sec *s = gort_sec_owner[gort_sec_unit_of(h)];
     if (s != gort_sec_cur) return;
     gort_sec_typed *t = gort_sec_type(s, key);
-    if (s->stack) { if ((char *)(h + 1) == t->cur) t->cur = (char *)h; return; }
+    if (s->stack) { if ((char *)(h + 1) == t->cur) { if (t->cur > t->high) t->high = t->cur; t->cur = (char *)h; } return; }
     h->strong = (size_t)t->freeh; t->freeh = h;
 }
 /* does `p` belong to this arena (not merely to some arena)? */
 static bool gort_sec_owns(const gort_sec *s, const void *p) { return gort_is_sec(p) && gort_sec_owner[gort_sec_unit_of(p)] == s; }
+/* an open typed chunk: the header, the count entries handed out, and as many bodies; the rest was never written */
+static void gort_sec_wipe_typed(gort_sec_typed *t) {
+    if (!t->cur) return;
+    char *bodies = t->end, *entries = t->end - t->n * sizeof(gort_ctl);
+    char *chunk = (char *)gort_sec_base + gort_sec_unit_of(entries) * GORT_SEC_UNIT;
+    size_t used = (size_t)((t->cur > t->high ? t->cur : t->high) - entries);
+    GORT_SEC_UNPOISON(chunk, GORT_SEC_UNIT);
+    gort_sec_zero(chunk, (size_t)(entries - chunk) + used);
+    gort_sec_zero(bodies, used / sizeof(gort_ctl) * t->size);
+    gort_sec_high[gort_sec_unit_of(chunk)] = 0;
+}
 static void gort_sec_end(gort_sec *s) {
+    if (s->wipe) {
+        gort_sec_mark(s);
+        for (size_t i = 0; i < s->ntyped; i++) gort_sec_wipe_typed(&s->typed[i]);
+    }
     for (size_t i = 0; i < s->nruns; i++) gort_sec_drop_run(s, s->runs[i]);
     if (s->runs != s->runs0) free(s->runs);
     if (s->typed != s->typed0) free(s->typed);
@@ -310,7 +340,7 @@ static inline void gort_sec_resume(gort_sec *s) { gort_sec_cur = s; }
 #define gort_sec_alloc(n) NULL
 #define gort_sec_pool_alloc(n) NULL
 #define gort_sec_pool_free(p, n) ((void)0)
-#define gort_sec_entry(key, hdr, n) NULL
+#define gort_sec_entry(key, hdr, n, size) NULL
 #define gort_sec_efree(key, h, body, size) ((void)0)
 #define GORT_SEC_COUNT(p, d) ((void)0)
 #endif
@@ -601,9 +631,9 @@ static inline void gort_free(void *p) { GORT_SEC_COUNT(p, -1); if (!gort_is_sec(
 #define GORT_UNPOISON(p, n) ((void)0)
 #endif
 typedef struct { gort_ctl *cur, *end, *freeh; } gort_arena;
-static inline void *gort_anew(gort_arena *a, size_t n) {
+static inline void *gort_anew(gort_arena *a, size_t n, size_t size) {
     gort_ctl *h;
-    if (GORT_IN_SEC) h = gort_sec_entry(a, GORT_CHDR, n);
+    if (GORT_IN_SEC) h = gort_sec_entry(a, GORT_CHDR, n, size);
     else if (a->freeh) { h = a->freeh; a->freeh = (gort_ctl *)h->strong; }
     else {
         if (a->cur == a->end) {
@@ -786,6 +816,7 @@ static void gort_rg_free(gort_region *r) {
         for (gort_rchunk *c = r->head, *next; c; c = next) {
             next = c->next;
             gort_sec *s = gort_sec_owner[gort_sec_unit_of(c)];
+            if (c == r->tail) gort_sec_high[gort_sec_unit_of(c)] = (uint32_t)(r->cur - (char *)c);   /* the others are full */
             if (s == gort_sec_cur) gort_sec_release_units(s, c);
         }
     }
