@@ -357,8 +357,9 @@ static inline void gort_free(void *p) { free(GORT_CTL(p)); gort_tlc_add(-1); }
  * thread took new memory for ever. So a thread holds at most two batches of each kind (about 64 KB each); a third goes to a list that every thread
  * takes from before carving more. A free or an allocation takes no lock: a whole batch moves at a time.
  * A free piece holds the link to the next one in its first word; the first piece of a shared batch links to the next batch in its second. */
-typedef struct { void *head, *full; int n; } gort_cache;            /* this thread's: the list in use, and a spare full batch */
+typedef struct { void *head, *full; int n, limit; } gort_cache;    /* this thread's: the list in use, a spare full batch; `limit` is 0 until the thread has enrolled */
 typedef struct { void *batches; } gort_shared;
+typedef struct gort_arena gort_arena;
 static pthread_mutex_t gort_shared_mu = PTHREAD_MUTEX_INITIALIZER;
 static void gort_shared_put(gort_shared *sh, void *batch) {
     pthread_mutex_lock(&gort_shared_mu);
@@ -366,13 +367,22 @@ static void gort_shared_put(gort_shared *sh, void *batch) {
     __atomic_store_n(&sh->batches, batch, __ATOMIC_RELAXED);
     pthread_mutex_unlock(&gort_shared_mu);
 }
-static __attribute__((noinline)) void gort_cache_spill(gort_cache *c, gort_shared *sh) {
+static void gort_thread_enroll(void);                               /* runs gort_thread_exit when this thread ends */
+static void gort_arena_list(gort_arena *a);
+/* the first free of a kind on this thread, or a full list */
+static __attribute__((noinline)) void gort_cache_slow(gort_cache *c, gort_shared *sh, int batch, gort_arena *a) {
+    if (!c->limit) {                                                /* a thread may only ever free */
+        c->limit = batch;
+        if (a) gort_arena_list(a); else gort_thread_enroll();
+        if (c->n < batch) return;
+    }
     if (c->full) gort_shared_put(sh, c->full);
     c->full = c->head; c->head = NULL; c->n = 0;
 }
-static inline void gort_cache_put(gort_cache *c, gort_shared *sh, int batch, void *p) {
+/* One comparison, and the rest a tail call: this is inlined into the recursive release of a list, where a larger frame limits its length. */
+static inline void gort_cache_put(gort_cache *c, gort_shared *sh, int batch, gort_arena *a, void *p) {
     *(void **)p = c->head; c->head = p;
-    if (__builtin_expect(++c->n >= batch, 0)) gort_cache_spill(c, sh);
+    if (__builtin_expect(++c->n >= c->limit, 0)) gort_cache_slow(c, sh, batch, a);
 }
 /* the list in use is empty: the spare, or a shared batch, or NULL. A batch from a thread that exited may be short; `n` is then high, which only
  * makes the next spill early. */
@@ -397,15 +407,14 @@ static inline void *gort_cache_get(gort_cache *c, gort_shared *sh, int batch) {
 static void gort_cache_flush(gort_cache *c, gort_shared *sh) {
     if (c->full) gort_shared_put(sh, c->full);
     if (c->head) gort_shared_put(sh, c->head);
-    c->full = c->head = NULL; c->n = 0;
+    c->full = c->head = NULL; c->n = c->limit = 0;
 }
-static void gort_thread_enroll(void);                               /* runs gort_thread_exit when this thread ends */
 static __thread int gort_enrolled;
 
 /* One per type and thread. `shared` and `batch` are set by its initialiser. */
-typedef struct gort_arena { gort_cache c; gort_ctl *cur, *end; gort_shared *shared; int batch; bool listed; struct gort_arena *next; } gort_arena;
+struct gort_arena { gort_cache c; gort_ctl *cur, *end; gort_shared *shared; int batch; bool listed; struct gort_arena *next; };
 static __thread gort_arena *gort_arenas;                            /* those this thread has used, for its exit */
-static __attribute__((noinline)) void gort_arena_list(gort_arena *a) {
+static void gort_arena_list(gort_arena *a) {
     if (a->listed) return;
     a->listed = true; a->next = gort_arenas; gort_arenas = a;
     gort_thread_enroll();
@@ -429,9 +438,8 @@ static inline void *gort_anew(gort_arena *a, size_t n) {
 static inline void gort_afree(gort_arena *a, void *h, void *body, size_t size) {
     gort_ctl *c = (gort_ctl *)h;
     GORT_POISON(body, size);
-    if (__builtin_expect(!a->c.head, 0)) gort_arena_list(a);          /* a thread may only ever free a type */
-    gort_cache_put(&a->c, a->shared, a->batch, c);
     gort_tlc_add(-1);
+    gort_cache_put(&a->c, a->shared, a->batch, a, c);
 }
 static inline void *gort_abody(void *h, size_t off, size_t size) {
     uintptr_t x = (uintptr_t)h, base = x & ~(uintptr_t)(GORT_CHUNK - 1);
@@ -487,8 +495,7 @@ static inline void gort_pool_free(void *p, size_t n) {   /* n is the size it was
     int c = gort_pc_class(n);
     if (c < 0) { free(p); return; }
     GORT_POISON((char *)p + 2 * sizeof(void *), ((size_t)32 << c) - 2 * sizeof(void *));
-    if (__builtin_expect(!gort_pc_free[c].head && !gort_enrolled, 0)) gort_thread_enroll();
-    gort_cache_put(&gort_pc_free[c], &gort_pc_shared[c], GORT_PC_BATCH(c), p);
+    gort_cache_put(&gort_pc_free[c], &gort_pc_shared[c], GORT_PC_BATCH(c), NULL, p);
 }
 
 typedef struct gort_str { size_t strong; size_t len; const uint8_t *data; bool perm; } gort_str;
@@ -630,21 +637,20 @@ static gort_arr *gort_arr_alloc(void) {
 static inline void gort_arr_slot_free(gort_arr *a) {
     char *s = (char *)GORT_CTL(a);
     GORT_POISON(s + 2 * sizeof(void *), GORT_ASLOT - 2 * sizeof(void *));
-    if (__builtin_expect(!gort_as_free.head && !gort_enrolled, 0)) gort_thread_enroll();
-    gort_cache_put(&gort_as_free, &gort_as_shared, GORT_AS_BATCH, s);
+    gort_cache_put(&gort_as_free, &gort_as_shared, GORT_AS_BATCH, NULL, s);
 }
 static void gort_thread_exit(void *unused) {
     (void)unused;
     for (int c = 0; c < GORT_PC_N; c++) {                            /* with the unused rest of its chunks */
         size_t sz = (size_t)32 << c;
-        for (char *p = gort_pc_cur[c]; p && p + sz <= gort_pc_end[c]; p += sz) gort_cache_put(&gort_pc_free[c], &gort_pc_shared[c], GORT_PC_BATCH(c), p);
+        for (char *p = gort_pc_cur[c]; p && p + sz <= gort_pc_end[c]; p += sz) gort_cache_put(&gort_pc_free[c], &gort_pc_shared[c], GORT_PC_BATCH(c), NULL, p);
         gort_pc_cur[c] = gort_pc_end[c] = NULL;
         gort_cache_flush(&gort_pc_free[c], &gort_pc_shared[c]);
     }
-    for (; gort_as_cur && gort_as_cur + GORT_ASLOT <= gort_as_end; gort_as_cur += GORT_ASLOT) gort_cache_put(&gort_as_free, &gort_as_shared, GORT_AS_BATCH, gort_as_cur);
+    for (; gort_as_cur && gort_as_cur + GORT_ASLOT <= gort_as_end; gort_as_cur += GORT_ASLOT) gort_cache_put(&gort_as_free, &gort_as_shared, GORT_AS_BATCH, NULL, gort_as_cur);
     gort_cache_flush(&gort_as_free, &gort_as_shared);
     for (gort_arena *a = gort_arenas; a; a = a->next) {
-        while (a->cur != a->end) gort_cache_put(&a->c, a->shared, a->batch, a->cur++);
+        while (a->cur != a->end) gort_cache_put(&a->c, a->shared, a->batch, a, a->cur++);
         gort_cache_flush(&a->c, a->shared);
         a->listed = false;
     }
