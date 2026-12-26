@@ -1,7 +1,7 @@
 package t
-// D21: in `stack { }` freeing the newest allocation moves the pointer back; anything freed out of order stays until the block ends. Reuse after
-// moving back must be sound (this runs under ASan). Counts work as everywhere else, so a cleanup() runs when the last handle goes, and an array
-// can grow again once a view of it is gone. Objects that hold a `ref` to something with a cleanup() keep their drops, wherever they were made.
+// D21: in `stack { }` an allocation only moves a pointer and a drop gives nothing back; rewinding (tests/ok/stack_rewind.gort) must be sound,
+// and this runs under ASan. Counts work for objects and arrays, so a cleanup() runs when the last handle goes, and an array can grow again once
+// a view of it is gone. Objects that hold a `ref` to something with a cleanup() keep their drops, wherever they were made.
 struct Node { name: String, next: ref Node? }
 struct Guard {
     who: String

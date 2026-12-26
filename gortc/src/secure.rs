@@ -60,7 +60,7 @@ const OUTER: usize = 0;
 
 /// What a caller needs to know. The items are the receiver, then the parameters, then the result.
 #[derive(Clone, PartialEq, Default)]
-struct Summary {
+pub(crate) struct Summary {
     /// per item: the graph it belongs to (`OUTER`, or a number shared by the items in one graph)
     class: Vec<usize>,
     /// per item: a handle is stored into its graph
@@ -888,21 +888,8 @@ pub(crate) fn is_self_contained(prog: &Program, f: &FnInfo, body: &TBlock, fns: 
     !imports(prog, f, &body.stmts, &|v| inside.contains(&v), true, fns)
 }
 
-/// The errors of the program's secured blocks, and the warnings.
-pub(crate) fn check(prog: &Program) -> (Vec<Diag>, Vec<Diag>) {
-    let mut blocks: Vec<(FnId, TBlock, u32, ArenaKind)> = Vec::new();
-    for (fid, f) in prog.fns.iter().enumerate() {
-        if let Some(b) = &f.body {
-            walk_stmts(b, &mut |s| {
-                if let TS::Secured(inner, kind) = &s.kind {
-                    blocks.push((fid, inner.clone(), s.line, *kind));
-                }
-            });
-        }
-    }
-    if blocks.is_empty() {
-        return (Vec::new(), Vec::new());
-    }
+/// What each function does with the graphs it is given.
+pub(crate) fn summaries(prog: &Program) -> Vec<Summary> {
     // the summaries only grow (graphs merge, stores are added), so this settles
     let mut sums = vec![Summary::default(); prog.fns.len()];
     for _ in 0..4 * prog.fns.len() + 4 {
@@ -922,6 +909,40 @@ pub(crate) fn check(prog: &Program) -> (Vec<Diag>, Vec<Diag>) {
             break;
         }
     }
+    sums
+}
+
+/// Is everything one iteration of this loop allocates dead when the next begins? Then a `stack` arena can be rewound there, which frees it
+/// without having to know the order of the drops. True when the condition and body keep no handle outside the body: the rule of an arena block,
+/// applied to one iteration. An exception or `return` that leaves the loop just leaves it, without rewinding.
+pub(crate) fn iteration_keeps_nothing(prog: &Program, f: &FnInfo, sums: &[Summary], cond: Option<&TExpr>, body: &TBlock) -> bool {
+    let inside = declared_in(body);
+    let is_inner = |v: VarId| inside.contains(&v);
+    let mut s = Scan::new(prog, f, sums, |v| !is_inner(v));
+    s.unify(s.this, OUTER);
+    if let Some(c) = cond {
+        s.expr(c);
+    }
+    s.block(body, &is_inner);
+    s.outer_write().is_none() && s.bad.is_none()
+}
+
+/// The errors of the program's secured blocks, and the warnings.
+pub(crate) fn check(prog: &Program) -> (Vec<Diag>, Vec<Diag>) {
+    let mut blocks: Vec<(FnId, TBlock, u32, ArenaKind)> = Vec::new();
+    for (fid, f) in prog.fns.iter().enumerate() {
+        if let Some(b) = &f.body {
+            walk_stmts(b, &mut |s| {
+                if let TS::Secured(inner, kind) = &s.kind {
+                    blocks.push((fid, inner.clone(), s.line, *kind));
+                }
+            });
+        }
+    }
+    if blocks.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let sums = summaries(prog);
     let mut out = Vec::new();
     for (fid, body, line, kind) in blocks.iter().map(|(f, b, l, k)| (*f, b, *l, *k)) {
         let kw = kind.kw();

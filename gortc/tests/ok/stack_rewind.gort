@@ -1,0 +1,119 @@
+package t
+// D21: a `stack` arena is rewound at the top of a loop whose iterations keep nothing, and only then. The first half stays flat although its
+// frees are out of order. The rest are loops that must not be rewound, or only partly: this runs under ASan, so a rewind over something still
+// held would be reported.
+extern fn rssKb(): i64
+struct Node { name: String, next: ref Node? }
+struct Box { name: String }
+struct Extra { n: i64 }
+region struct Cell { v: i64 }
+exception Bad { why: String }
+
+fn outOfOrder(rounds: i64): i64 {
+    var sum: i64 = 0
+    var i: i64 = 0
+    while (i < rounds) {
+        let s = "item " + str(i)                 // the number is freed under the joined string
+        ref Node p = new Node { name: s + "!", next: null }
+        sum += p.name.length() as i64
+        i += 1
+    }
+    return sum
+}
+fn keepsList(n: i64): i64 {
+    ref Node head = new Node { name: "n" + str(0), next: null }
+    var i: i64 = 1
+    while (i < n) { head = new Node { name: "n" + str(i), next: head } ; i += 1 }
+    var sum: i64 = 0
+    var p: ref Node? = head
+    while (p != null) { sum += p.name.length() as i64 ; p = p.next }
+    return sum
+}
+fn keepsString(n: i64): String {
+    var kept = "none"
+    var i: i64 = 0
+    while (i < n) { if (i % 3 == 0) { kept = "kept " + str(i) } ; i += 1 }
+    return kept
+}
+fn keepsBytes(n: i64): i64 {
+    var all = Array<u8>()
+    var i: i64 = 0
+    while (i < n) { all.append(str(i).toBytes()) ; i += 1 }
+    return all.length() as i64
+}
+fn put(b: ref Box, i: i64) { b.name = "put " + str(i) }
+fn keptByCallee(n: i64): i64 {
+    ref Box b = new Box { name: "" }
+    var i: i64 = 0
+    while (i < n) { put(b, i) ; i += 1 }
+    return b.name.length() as i64
+}
+// `reveal` copies out of the inner block into this one
+fn revealed(n: i64): String {
+    var kept = ""
+    var i: i64 = 0
+    while (i < n) {
+        if (i == 1) { heap { let t = "revealed " + str(i) ; kept = reveal(t) } }     // later iterations allocate where it is
+        let filler = "xxxxxxxxxxxxxxxx" + str(i)
+        i += 1
+    }
+    return kept
+}
+fn inRegion(n: i64): i64 {
+    var sum: i64 = 0
+    region {
+        var i: i64 = 0
+        while (i < n) { ref Cell c = new Cell { v: i } ; sum += c.v ; i += 1 }      // the region's chunks come from the arena
+    }
+    return sum
+}
+fn check(i: i64) throws Bad {
+    if (i % 5 == 4) { throw Bad("at " + str(i)) }
+}
+fn thrown(n: i64): i64 {
+    var sum: i64 = 0
+    var i: i64 = 0
+    while (i < n) {
+        try { check(i) } catch (e: Bad) { sum += e.why.length() as i64 }
+        i += 1
+    }
+    try {
+        var j: i64 = 0
+        while (j < n) { check(j) ; j += 1 }                                          // leaves the loop without rewinding
+    } catch (e: Bad) { sum += e.why.length() as i64 }
+    return sum
+}
+// jumps, a nested loop, and a type first made inside the loop
+fn jumps(n: i64): i64 {
+    var sum: i64 = 0
+    var i: i64 = 0
+    while (i < n) {
+        i += 1
+        let s = "j" + str(i)
+        if (i % 2 == 0) { continue }
+        var j: i64 = 0
+        while (j < 3) { ref Extra x = new Extra { n: j } ; sum += x.n + s.length() as i64 ; j += 1 }
+        if (i > n - 10) { break }
+    }
+    return sum
+}
+fn main() {
+    stack {
+        var sum = outOfOrder(100000)
+        let warm = rssKb()
+        sum += outOfOrder(400000)
+        println(rssKb() - warm < 4000)
+        println(sum)
+    }
+    stack {
+        println(keepsList(3000))
+        println(keepsString(3000))
+        println(keepsBytes(3000))
+        println(keptByCallee(3000))
+        println(revealed(3000))
+        println(inRegion(20000))
+        println(thrown(3000))
+        println(jumps(3000))
+    }
+    secured { stack { println(jumps(3000)) } }
+}

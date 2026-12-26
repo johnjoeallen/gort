@@ -70,8 +70,8 @@ static inline size_t gort_chk(size_t i, size_t len) {
  * All arena memory comes from one reserved range of address space, so "was this allocated in an arena" is one compare on any pointer, and
  * every free path asks it. An arena has its own free lists (size classes, array headers, typed slots), so memory dropped inside the block
  * is used again there; nothing is shared with the rest of the program, and the lists die with the arena. Leaving the block gives back all of
- * its units at once; a `secured` arena (`wipe`) also zeroes them then (not on each free). A `stack` arena has no free lists and takes back only
- * its newest allocation. A `heap` or `stack` arena inside a
+ * its units at once; a `secured` arena (`wipe`) also zeroes them then (not on each free). A `stack` arena only bumps: a drop gives nothing back and
+ * Strings are not even counted; memory comes back at the end, or when a loop is rewound. A `heap` or `stack` arena inside a
  * `secured` one is wiped too. Compiled only for programs that have such a block (-D from the generated code); otherwise constants. */
 #ifdef GORT_SECURED
 #include <sys/mman.h>
@@ -90,13 +90,14 @@ static inline size_t gort_chk(size_t i, size_t len) {
 #define GORT_SEC_CACHE 64              /* units a thread keeps for its next arena, so entering a block takes no lock */
 enum { GORT_ARENA_SECURED, GORT_ARENA_HEAP, GORT_ARENA_STACK };
 typedef struct { uint32_t first, n; } gort_sec_run;
-typedef struct { const void *key; char *cur, *end; void *freeh; char *high; size_t n, size; } gort_sec_typed;  /* `high`: the furthest a stack arena's `cur` went */
+typedef struct { const void *key; char *cur, *end; void *freeh; size_t n, size; char *high; } gort_sec_typed;  /* `high`: how far `cur` got before a rewind */
 typedef struct gort_sec {
     char *cur, *end;                                       /* the bump chunk for everything that is not a typed or region chunk */
     struct gort_sec *up;                                   /* the arena around this one, or NULL for the ordinary heap */
     bool wipe;
-    bool stack;                                           /* no free lists: only the newest allocation is taken back */
+    bool stack;                                           /* bump only: nothing is taken back before the block ends */
     long live;                                             /* counted objects alive in it (leak check) */
+    size_t pinned;                                         /* copies `reveal` has put in it: a rewind must not cross one */
     void *pc[GORT_SEC_CLASSES];                            /* free blocks by size class */
     void *as_free;                                         /* free array headers */
     gort_sec_run *runs; size_t nruns, cruns;               /* every unit this arena holds (bookkeeping only: nothing secret) */
@@ -196,6 +197,7 @@ static void gort_sec_drop_run(gort_sec *s, gort_sec_run r) {
 }
 /* give back, before the block ends, the run that starts at `p` */
 static void gort_sec_release_units(gort_sec *s, const void *p) {
+    if (s->stack) return;                      /* a stack arena gives units back by rewinding, or at its end: a mark counts on their order */
     size_t u = gort_sec_unit_of(p);
     for (size_t i = s->nruns; i-- > 0;) if (s->runs[i].first == u) {
         gort_sec_run r = s->runs[i];
@@ -204,7 +206,7 @@ static void gort_sec_release_units(gort_sec *s, const void *p) {
         return;
     }
 }
-/* the bump chunk has been written up to `s->cur`; a stack arena may be about to move that back */
+/* the bump chunk has been written up to `s->cur` */
 static inline void gort_sec_mark(gort_sec *s) {
     if (!s->cur) return;
     size_t u = gort_sec_unit_of(s->end - GORT_SEC_UNIT);
@@ -225,7 +227,6 @@ static __attribute__((noinline)) void *gort_sec_bump_slow(size_t n) {
             gort_sec_high[gort_sec_unit_of(s->cur)] = 0;           /* counted by gort_sec_mark */
         }
         p = s->cur; s->cur += n;
-        GORT_SEC_UNPOISON(p, n);                                   /* a stack arena may have taken it back before */
     }
     return p;
 }
@@ -236,7 +237,7 @@ static inline void *gort_sec_bump(size_t n) {
     char *p = s->cur;
     if (__builtin_expect(r - 1 < (size_t)(s->end - p) && n <= GORT_SEC_UNIT, 1)) {
         s->cur = p + r;
-        GORT_SEC_UNPOISON(p, r);                                   /* a stack arena may have taken it back before */
+        GORT_SEC_UNPOISON(p, r);                                   /* a stack arena may have rewound over it */
         return p;
     }
     return gort_sec_bump_slow(n);
@@ -246,14 +247,6 @@ static void *gort_sec_alloc(size_t n) {
     void *p = gort_sec_bump(n);
     memset(p, 0, n);
     return p;
-}
-/* a stack arena: `p` of `n` bytes comes back only if nothing was allocated after it */
-static inline void gort_sec_pop(gort_sec *s, void *p, size_t n) {
-    n = (n + 15) & ~(size_t)15;
-    if ((char *)p + n != s->cur) return;
-    gort_sec_mark(s);
-    s->cur = (char *)p;
-    GORT_SEC_POISON(p, n);
 }
 static inline int gort_sec_class(size_t n) { return n <= 32 ? 0 : 64 - __builtin_clzll((unsigned long long)(n - 1)) - 5; }
 /* the pool of an arena: string data and array runs */
@@ -272,8 +265,8 @@ static void *gort_sec_pool_alloc(size_t n) {
 static void gort_sec_pool_free(void *p, size_t n) {
     gort_sec *s = gort_sec_owner[gort_sec_unit_of(p)];
     if (s != gort_sec_cur) return;
+    if (s->stack) return;                                          /* nothing comes back before the block ends */
     if (n > GORT_SEC_UNIT) { gort_sec_release_units(s, p); return; }
-    if (s->stack) { gort_sec_pop(s, p, n); return; }
     int c = gort_sec_class(n);
     size_t sz = (size_t)32 << c;
     *(void **)p = s->pc[c]; s->pc[c] = p;
@@ -301,18 +294,23 @@ static gort_ctl *gort_sec_entry(const void *key, size_t hdr, size_t n, size_t si
     if (t->cur == t->end) {
         char *c = gort_sec_units(s, 1);
         t->cur = c + hdr; t->end = t->cur + n * sizeof(gort_ctl);
-        t->high = t->cur; t->n = n; t->size = size;
+        t->n = n; t->size = size; t->high = t->cur;
     }
     h = (gort_ctl *)t->cur; t->cur += sizeof(gort_ctl);
     return h;
 }
 static void gort_sec_efree(const void *key, gort_ctl *h, void *body, size_t size) {
     gort_sec *s = gort_sec_owner[gort_sec_unit_of(h)];
-    if (s != gort_sec_cur) return;
+    if (s != gort_sec_cur || s->stack) return;
     gort_sec_typed *t = gort_sec_type(s, key);
-    if (s->stack) { if ((char *)(h + 1) == t->cur) { if (t->cur > t->high) t->high = t->cur; t->cur = (char *)h; } return; }
     h->strong = (size_t)t->freeh; t->freeh = h;
 }
+/* is `p` in a stack arena? Only programs with a `stack` block ask. */
+#ifdef GORT_STACKS
+static inline bool gort_is_stack(const void *p) { return gort_is_sec(p) && gort_sec_owner[gort_sec_unit_of(p)]->stack; }
+#else
+#define gort_is_stack(p) 0
+#endif
 /* does `p` belong to this arena (not merely to some arena)? */
 static bool gort_sec_owns(const gort_sec *s, const void *p) { return gort_is_sec(p) && gort_sec_owner[gort_sec_unit_of(p)] == s; }
 /* an open typed chunk: the header, the count entries handed out, and as many bodies; the rest was never written */
@@ -343,7 +341,7 @@ static void gort_sec_end(gort_sec *s) {
 #endif
 /* for work that is not the block's own: the cleanup() of an object that was made outside, and `reveal`, whose copy goes one arena out */
 static inline gort_sec *gort_sec_outside(const void *p) { gort_sec *s = gort_sec_cur; if (s && !gort_is_sec(p)) gort_sec_cur = NULL; return s; }
-static inline gort_sec *gort_sec_up(void) { gort_sec *s = gort_sec_cur; if (s) gort_sec_cur = s->up; return s; }
+static inline gort_sec *gort_sec_up(void) { gort_sec *s = gort_sec_cur; if (s) { if (s->up) s->up->pinned++; gort_sec_cur = s->up; } return s; }
 static inline void gort_sec_resume(gort_sec *s) { gort_sec_cur = s; }
 #define GORT_IN_SEC __builtin_expect(gort_sec_cur != NULL, 0)
 #else
@@ -353,6 +351,7 @@ static inline void gort_sec_resume(gort_sec *s) { gort_sec_cur = s; }
 #define gort_sec_pool_alloc(n) NULL
 #define gort_sec_pool_free(p, n) ((void)0)
 #define gort_sec_entry(key, hdr, n, size) NULL
+#define gort_is_stack(p) 0
 #define gort_sec_efree(key, h, body, size) ((void)0)
 #define GORT_SEC_COUNT(p, d) ((void)0)
 #endif
@@ -761,9 +760,9 @@ static inline void gort_pool_free(void *p, size_t n) {   /* n is the size it was
 
 typedef struct gort_str { size_t strong; size_t len; const uint8_t *data; bool perm; } gort_str;
 
-static inline gort_str *gort_str_retain(gort_str *s) { if (!s->perm) __atomic_fetch_add(&s->strong, 1, __ATOMIC_RELAXED); return s; }
+static inline gort_str *gort_str_retain(gort_str *s) { if (!s->perm && !gort_is_stack(s)) __atomic_fetch_add(&s->strong, 1, __ATOMIC_RELAXED); return s; }
 static inline void gort_str_release(gort_str *s) {
-    if (s->perm) return;
+    if (s->perm || gort_is_stack(s)) return;                       /* a stack arena's: nothing to count, the block takes it */
     if (__atomic_sub_fetch(&s->strong, 1, __ATOMIC_ACQ_REL) == 0) { GORT_SEC_COUNT(s, -1); gort_pool_free(s, sizeof(gort_str) + s->len + 1); gort_tlc_add(-1); }
 }
 static gort_str *gort_str_make(const uint8_t *data, size_t len) {
@@ -885,6 +884,42 @@ static inline void gort_rg_chk(const void *owner, const void *v) {
 }
 
 #ifdef GORT_SECURED
+/* ---- rewinding a stack arena: a loop whose iterations keep nothing outside themselves (proven by the compiler) starts each one where the
+ * loop began. The mark is taken before the loop and rewound to at the top of every iteration; leaving the loop just leaves it. ------------ */
+typedef struct { gort_sec *s; size_t nruns, ntyped, pinned; char *cur, *end; char *tcur[GORT_SEC_INLINE], *tend[GORT_SEC_INLINE]; } gort_mark;
+static inline void gort_mark_take(gort_mark *m) {
+    gort_sec *s = gort_sec_cur;
+    m->s = NULL;
+    if (!s || !s->stack || s->ntyped > GORT_SEC_INLINE) return;
+    m->s = s; m->nruns = s->nruns; m->ntyped = s->ntyped; m->pinned = s->pinned; m->cur = s->cur; m->end = s->end;
+    for (size_t i = 0; i < s->ntyped; i++) { m->tcur[i] = s->typed[i].cur; m->tend[i] = s->typed[i].end; }
+}
+static void gort_mark_back(gort_mark *m) {
+    gort_sec *s = m->s;
+    /* a region open around the loop may have taken a chunk in the iteration, and still holds it */
+    if (s != gort_sec_cur || gort_rg_cur || s->pinned != m->pinned) return;
+    gort_sec_mark(s);                                              /* a wipe still has to reach what is rewound over */
+    for (size_t i = 0; i < s->ntyped; i++) {
+        gort_sec_typed *t = &s->typed[i];
+        if (i < m->ntyped && m->tcur[i] && m->tend[i] == t->end) { if (t->cur > t->high) t->high = t->cur; t->cur = m->tcur[i]; }
+        else if (i < m->ntyped && m->tcur[i]) { t->cur = m->tcur[i]; t->end = m->tend[i]; t->high = t->end; }  /* that chunk was filled */
+        else if (t->cur) { if (t->cur > t->high) t->high = t->cur; t->cur = t->end - t->n * sizeof(gort_ctl); } /* new since the mark: empty it */
+    }
+    if (m->cur && m->end == s->end) { GORT_SEC_POISON(m->cur, (size_t)(s->cur - m->cur)); s->cur = m->cur; }
+    else if (m->cur) { s->cur = m->cur; s->end = m->end; }
+    else if (s->cur) { GORT_SEC_POISON(s->end - GORT_SEC_UNIT, (size_t)(s->cur - (s->end - GORT_SEC_UNIT))); s->cur = s->end - GORT_SEC_UNIT; }
+    /* give back the units taken since, but not the ones still open (a chunk that was new in the first iteration serves the next) */
+    size_t kept = m->nruns;
+    for (size_t i = m->nruns; i < s->nruns; i++) {
+        gort_sec_run r = s->runs[i];
+        size_t u = r.first;
+        bool open = s->cur && u == gort_sec_unit_of(s->end - GORT_SEC_UNIT);
+        for (size_t k = 0; k < s->ntyped && !open; k++) open = s->typed[k].cur && u == gort_sec_unit_of(s->typed[k].end - 1);
+        if (open) s->runs[kept++] = r; else gort_sec_drop_run(s, r);
+    }
+    s->nruns = kept;
+}
+static inline void gort_mark_rewind(gort_mark *m) { if (m->s) gort_mark_back(m); }
 /* `secured { }` and `heap { }`. The current region is set aside too: an object made in a region from outside would not be in the arena. */
 typedef struct { gort_sec s; gort_sec *outer; gort_region *region; } gort_secblock;
 static inline void gort_sec_enter(gort_secblock *b, int kind) {
@@ -899,11 +934,12 @@ static inline void gort_sec_enter(gort_secblock *b, int kind) {
 }
 static inline void gort_sec_leave(gort_secblock *b) {
     gort_sec_cur = b->outer; gort_rg_cur = b->region;
+    if (b->s.stack) { gort_tlc_add(-b->s.live); b->s.live = 0; }   /* its Strings were never released */
     gort_sec_end(&b->s);
 }
 /* leaving a block whose objects were not dropped one by one (all of them were its own): the leak count forgets them here */
 static inline void gort_sec_leave_bulk(gort_secblock *b) {
-    gort_tlc_add(-b->s.live);
+    if (!b->s.stack) gort_tlc_add(-b->s.live);
     gort_sec_leave(b);
 }
 #endif
@@ -945,7 +981,7 @@ static inline void gort_arr_slot_free(gort_arr *a) {
     if (gort_is_sec(s)) {
         gort_sec *o = gort_sec_owner[gort_sec_unit_of(s)];
         if (o != gort_sec_cur) return;
-        if (o->stack) { gort_sec_pop(o, s, GORT_ASLOT); return; }
+        if (o->stack) return;
         *(void **)s = o->as_free; o->as_free = s;
         GORT_SEC_POISON(s + sizeof(void *), GORT_ASLOT - sizeof(void *));
         return;

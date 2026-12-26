@@ -1,6 +1,6 @@
 package t
-// D21: in `stack { }` freeing the newest allocation moves the pointer back, so code that frees in the reverse order of allocation stays at the
-// size of what is live: the resident size barely moves over the second half of the loop.
+// D21: a loop in `stack { }` whose iterations keep nothing is rewound at the top of each one, so it stays at the size of what is live: the
+// resident size barely moves over the second half of the loop. tests/ok/stack_rewind.gort has the loops that must not be rewound.
 extern fn rssKb(): i64
 struct Pair { a: i64, b: i64 }
 fn inOrder(rounds: i64): i64 {

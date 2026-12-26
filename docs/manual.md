@@ -246,7 +246,7 @@ Limits: the stack and registers are not scrubbed; a secret already held in an ou
 
 `heap { }` is a `secured` block without the wipe: everything allocated while it runs comes from a private heap that is given back as a whole when the block is left. The same rules apply (nothing made inside may be kept outside, data leaves through `reveal`, no calls through function values). Do not expect it to be faster than ordinary allocation for small pieces of work; it can help where a block builds a large structure and throws all of it away. A `heap` block inside a `secured` one is wiped.
 
-`stack { }` is the experimental variant with stack-style allocation: freeing the newest allocation makes its memory available again, and anything freed out of order waits for the end of the block. Code that frees in the reverse order of allocation stays flat; a loop that makes temporary strings while joining them does not. `cleanup()` runs when the last handle goes, as everywhere.
+`stack { }` is the experimental variant with stack-style allocation: dropping something does not give its memory back. Instead, a loop whose iterations keep nothing (nothing is assigned, appended or stored to anything declared outside the loop body) starts each iteration where the loop began, so it stays flat whatever order it drops in. A loop that does keep something, recursion, and straight-line code use memory until the block ends. `cleanup()` runs when the last handle goes, as everywhere.
 
 ## 9. Keeping this page current
 

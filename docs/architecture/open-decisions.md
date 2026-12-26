@@ -439,7 +439,11 @@ secured {
 
 **`heap { }`.** The same confinement rules and the same arena, with no wipe and no `mlock`. Each thread keeps up to 64 units for its next block, so entering one takes no lock. A `heap` block inside a `secured` one, lexically or through a call, is wiped. `reveal(x)` now copies one arena out (to the enclosing block, or the ordinary heap when there is none), so an inner block cannot put data straight into unwiped memory past an outer `secured` one. There is no leak warning for exceptions leaving a `heap` block.
 
-**`stack { }`.** The same rules as `heap`, with no free lists. An allocation moves a pointer (the block's bump pointer, or that of an object type's chunk), and freeing the newest allocation moves it back. Anything freed out of order stays until the block ends. So code that allocates a, b, c and frees c, b, a stays flat (`tests/ok/stack_order.gort`). Counts are kept as everywhere else, because they are what says when something is free.
+**`stack { }`.** The same rules as `heap`, but the drop of a piece of memory does nothing: an allocation only moves a pointer, and Strings are not even counted. Objects and arrays still count, so `cleanup()` runs when the last handle goes and an array can grow again once a view of it is gone.
+
+*Frees are assumed to be out of order unless the compiler proves otherwise.* The proof it has is per loop: if the condition and body of a loop keep no handle outside one iteration (the rule of an arena block, applied to the body), then everything an iteration allocated is dead when the next begins, and the pointer is moved back there, whatever order the drops came in. The loop may be in any function the block calls; outside a `stack` arena the mark does nothing. Three things stop a rewind at run time: a region open around the loop (it may hold a chunk taken in the iteration), a `reveal` that has copied into the arena since the loop began, and more than 8 object types in the arena. Leaving a loop by `break`, `return` or an exception does not rewind. Recursion and straight-line code are not covered: their memory waits for the end of the block.
+
+A program with a `stack` block pays a range test on every String retain and release, and a test per iteration in the loops that are marked.
 
 **Cleanups.** An object with a `cleanup()` keeps the block's drops, and so does anything that holds it, however indirectly: the rule is applied where the object with the `cleanup()` is *made*, in the block or in a function it calls (`tests/ok/stack.gort`).
 
@@ -470,15 +474,15 @@ With the wipe at block end switched off in the generated C, `secured` took 1.04 
 
 | Workload | ordinary | `heap` | `stack` |
 |---|---|---|---|
-| request-like block, per request | 0.95 us | 1.07 us | 1.06 us |
-| 3 M strings `"item " + str(i)`, freed out of order: time, peak | 85 ms, 1.9 MB | 87 ms, 1.9 MB | 111 ms, 142 MB |
-| the same with `let n = str(i)` first, so freed in order | 83 ms, 1.8 MB | 87 ms, 1.8 MB | 88 ms, 1.9 MB |
+| request-like block, per request | 0.94 us | 1.07 us | 0.93 us |
+| 3 M strings `"item " + str(i)`, dropped out of order: time, peak | 84 ms, 1.9 MB | | 82 ms, 2.0 MB |
+| the same dropped in order | 83 ms, 2.1 MB | | 82 ms, 1.9 MB |
 
-The strings grow because `"item " + str(i)` frees the number while the joined string is newer. A version that freed nothing and did not count Strings measured 0.98 us on the request and 283 MB on the strings; it was replaced, to keep in-order flows flat.
+An earlier version moved the pointer back when the newest allocation was freed: 1.06 us on the request, and 142 MB on the out-of-order strings.
 
 **Memory and fragmentation.**
 
 - *`heap` and `secured`:* sizes are rounded to powers of two from 32 B to 64 KB (up to half of a piece unused), and a freed piece serves only its own size class or object type. The ordinary allocator rounds the same way and never returns its 64 KB chunks.
-- *`stack`:* rounds only to 16 bytes. What is freed in order is reused; what is freed out of order is a hole until the block ends, so a long loop of such frees can reach the 4 GiB range and trap.
+- *`stack`:* rounds only to 16 bytes and has no free lists. A rewound loop stays at the size of one iteration; anything else stays until the block ends, so a long loop that keeps something (appending to a list, say) keeps every temporary too and can reach the 4 GiB range and trap.
 - *All arenas:* everything goes back at block end, so no fragmentation outlives the block. A thread keeps up to 64 single units (4 MB) for its next block and does not return them to the system.
 - *Waste inside an arena:* each object type takes a 64 KB unit of address space however few objects it has, a piece over 64 KB is rounded up to whole units, and the end of a unit is left when the next request does not fit. Only pages that are written take physical memory.

@@ -25,6 +25,9 @@ pub fn generate(prog: &Program) -> String {
     if has_secured(prog) {
         out.push_str("#define GORT_SECURED 1\n");
     }
+    if has_stack(prog) {
+        out.push_str("#define GORT_STACKS 1\n");
+    }
     if atomic_refs() {
         out.push_str("#define GORT_ATOMIC_REFS 1\n");
     }
@@ -39,9 +42,10 @@ pub fn generate(prog: &Program) -> String {
     g.emit_struct_helpers(&mut out);
     let mut bodies = String::new();
     let importing = std::rc::Rc::new(if has_secured(prog) { crate::secure::importing_fns(prog) } else { Vec::new() });
+    let sums = std::rc::Rc::new(if has_stack(prog) { crate::secure::summaries(prog) } else { Vec::new() });
     for fid in 0..prog.fns.len() {
         if prog.fns[fid].body.is_some() {
-            bodies.push_str(&FnGen::new(prog, fid, importing.clone()).run());
+            bodies.push_str(&FnGen::new(prog, fid, importing.clone(), sums.clone()).run());
         }
     }
     // element drops for arrays whose elements hold counts, found while generating the bodies
@@ -173,9 +177,18 @@ fn sec_export(prog: &Program) -> String {
 
 /// Does the program have a `secured { }` block? Only then is the private arena's code, and its test on every free path, compiled in.
 fn has_secured(prog: &Program) -> bool {
+    has_arena(prog, |_| true)
+}
+
+/// A `stack { }` block makes every String retain and release ask whether the string is in one.
+fn has_stack(prog: &Program) -> bool {
+    has_arena(prog, |k| k == ArenaKind::Stack)
+}
+
+fn has_arena(prog: &Program, want: impl Fn(ArenaKind) -> bool) -> bool {
     let mut found = false;
     for b in prog.fns.iter().filter_map(|f| f.body.as_ref()) {
-        crate::sema::walk_stmts(b, &mut |s| found |= matches!(s.kind, TS::Secured(..)));
+        crate::sema::walk_stmts(b, &mut |s| found |= matches!(s.kind, TS::Secured(_, k) if want(k)));
     }
     found
 }
@@ -662,6 +675,20 @@ struct FnGen<'a> {
     /// the scope entries that only drop a local, which is all that leaving a self-contained arena may skip
     local_drops: std::collections::HashSet<String>,
     importing: std::rc::Rc<Vec<bool>>,
+    /// in a program with a `stack` block, what `iteration_keeps_nothing` needs; empty otherwise
+    sums: std::rc::Rc<Vec<crate::secure::Summary>>,
+}
+
+impl FnGen<'_> {
+    /// Takes the mark a loop rewinds a `stack` arena to, if its iterations keep nothing; the answer is the line that rewinds.
+    fn loop_mark(&mut self, cond: Option<&TExpr>, body: &TBlock) -> Option<String> {
+        if self.sums.is_empty() || !crate::secure::iteration_keeps_nothing(self.prog, self.f, &self.sums, cond, body) {
+            return None;
+        }
+        let m = self.tmp();
+        self.line(format!("gort_mark {0}; gort_mark_take(&{0});", m));
+        Some(format!("gort_mark_rewind(&{});", m))
+    }
 }
 
 struct TryCtx {
@@ -687,10 +714,10 @@ fn has_effects(e: &TExpr) -> bool {
 }
 
 impl<'a> FnGen<'a> {
-    fn new(prog: &'a Program, fid: FnId, importing: std::rc::Rc<Vec<bool>>) -> FnGen<'a> {
+    fn new(prog: &'a Program, fid: FnId, importing: std::rc::Rc<Vec<bool>>, sums: std::rc::Rc<Vec<crate::secure::Summary>>) -> FnGen<'a> {
         let f = &prog.fns[fid];
         let var_c = f.vars.iter().enumerate().map(|(i, v)| format!("v_{}_{}", sanitize(&v.name), i)).collect();
-        FnGen { prog, f, fid, out: Vec::new(), ind: 1, tmpn: 0, scopes: Vec::new(), frames: Vec::new(), loop_scope: Vec::new(), loop_ids: Vec::new(), pending_label: false, var_c, dead: false, try_stack: Vec::new(), labels: 0, body_vars: std::collections::HashSet::new(), arenas: Vec::new(), local_drops: std::collections::HashSet::new(), importing }
+        FnGen { prog, f, fid, out: Vec::new(), ind: 1, tmpn: 0, scopes: Vec::new(), frames: Vec::new(), loop_scope: Vec::new(), loop_ids: Vec::new(), pending_label: false, var_c, dead: false, try_stack: Vec::new(), labels: 0, body_vars: std::collections::HashSet::new(), arenas: Vec::new(), local_drops: std::collections::HashSet::new(), importing, sums }
     }
 
     fn ct(&self, t: &Ty) -> String {
@@ -1169,6 +1196,7 @@ impl<'a> FnGen<'a> {
             }
             TS::While(c, body) => {
                 let lid = self.take_label();
+                let rewind = self.loop_mark(Some(c), body);
                 self.line("for (;;) {");
                 self.ind += 1;
                 let cn = self.tmp();
@@ -1182,6 +1210,9 @@ impl<'a> FnGen<'a> {
                 self.ind -= 1;
                 self.line("}");
                 self.line(format!("if (!{}) break;", cn));
+                if let Some(r) = rewind {
+                    self.line(r);
+                }
                 self.loop_scope.push(self.scopes.len());
                 self.loop_ids.push(lid);
                 let saved = self.dead;
@@ -1200,7 +1231,11 @@ impl<'a> FnGen<'a> {
             }
             TS::Loop(body) => {
                 let lid = self.take_label();
+                let rewind = self.loop_mark(None, body);
                 self.line("for (;;) {");
+                if let Some(r) = rewind {
+                    self.line(r);
+                }
                 self.loop_scope.push(self.scopes.len());
                 self.loop_ids.push(lid);
                 let saved = self.dead;
