@@ -73,6 +73,8 @@ static inline size_t gort_chk(size_t i, size_t len) {
  * its units at once; a `secured` arena (`wipe`) also zeroes them then (not on each free). A `stack` arena only bumps: a drop gives nothing back and
  * Strings are not even counted; memory comes back at the end, or when a loop is rewound. A `heap` or `stack` arena inside a
  * `secured` one is wiped too. Compiled only for programs that have such a block (-D from the generated code); otherwise constants. */
+/* one per object type and thread (see gort_anew); `slot` is where a private arena last kept this type, checked before it is believed */
+typedef struct { gort_ctl *cur, *end, *freeh; uint32_t slot; } gort_arena;
 #ifdef GORT_SECURED
 #include <sys/mman.h>
 #if defined(__SANITIZE_ADDRESS__)
@@ -272,8 +274,8 @@ static void gort_sec_pool_free(void *p, size_t n) {
     *(void **)p = s->pc[c]; s->pc[c] = p;
     GORT_SEC_POISON((char *)p + sizeof(void *), sz - sizeof(void *));
 }
-static gort_sec_typed *gort_sec_type(gort_sec *s, const void *key) {
-    for (size_t i = 0; i < s->ntyped; i++) if (s->typed[i].key == key) return &s->typed[i];
+static __attribute__((noinline)) gort_sec_typed *gort_sec_type_find(gort_sec *s, gort_arena *key) {
+    for (size_t i = 0; i < s->ntyped; i++) if (s->typed[i].key == key) { key->slot = (uint32_t)i; return &s->typed[i]; }
     if (s->ntyped == s->ctyped) {
         size_t c = s->ctyped * 2;
         gort_sec_typed *t = (gort_sec_typed *)(s->typed == s->typed0 ? malloc(c * sizeof *t) : realloc(s->typed, c * sizeof *t));
@@ -281,12 +283,19 @@ static gort_sec_typed *gort_sec_type(gort_sec *s, const void *key) {
         if (s->typed == s->typed0) memcpy(t, s->typed0, sizeof s->typed0);
         s->typed = t; s->ctyped = c;
     }
+    key->slot = (uint32_t)s->ntyped;
     gort_sec_typed *t = &s->typed[s->ntyped++];
     t->key = key; t->cur = t->end = t->high = NULL; t->freeh = NULL;
     return t;
 }
+/* Allocating and dropping in an arena must cost no more than in the ordinary heap, so the hit is inline: one comparison. */
+static inline gort_sec_typed *gort_sec_type(gort_sec *s, gort_arena *key) {
+    size_t i = key->slot;
+    if (__builtin_expect(i < s->ntyped && s->typed[i].key == key, 1)) return &s->typed[i];
+    return gort_sec_type_find(s, key);
+}
 /* a count entry in this arena's chunk of the type whose ordinary arena is `key`; `hdr` and `n` give the chunk layout (see gort_abody) */
-static gort_ctl *gort_sec_entry(const void *key, size_t hdr, size_t n, size_t size) {
+static inline __attribute__((always_inline)) gort_ctl *gort_sec_entry(gort_arena *key, size_t hdr, size_t n, size_t size) {
     gort_sec *s = gort_sec_cur;
     gort_sec_typed *t = gort_sec_type(s, key);
     gort_ctl *h = (gort_ctl *)t->freeh;
@@ -299,7 +308,7 @@ static gort_ctl *gort_sec_entry(const void *key, size_t hdr, size_t n, size_t si
     h = (gort_ctl *)t->cur; t->cur += sizeof(gort_ctl);
     return h;
 }
-static void gort_sec_efree(const void *key, gort_ctl *h, void *body, size_t size) {
+static inline __attribute__((always_inline)) void gort_sec_efree(gort_arena *key, gort_ctl *h, void *body, size_t size) {
     gort_sec *s = gort_sec_owner[gort_sec_unit_of(h)];
     if (s != gort_sec_cur || s->stack) return;
     gort_sec_typed *t = gort_sec_type(s, key);
@@ -641,7 +650,6 @@ static inline void gort_free(void *p) { GORT_SEC_COUNT(p, -1); if (!gort_is_sec(
 #define GORT_POISON(p, n) ((void)0)
 #define GORT_UNPOISON(p, n) ((void)0)
 #endif
-typedef struct { gort_ctl *cur, *end, *freeh; } gort_arena;
 static inline void *gort_anew(gort_arena *a, size_t n, size_t size) {
     gort_ctl *h;
     if (GORT_IN_SEC) h = gort_sec_entry(a, GORT_CHDR, n, size);
@@ -919,7 +927,18 @@ static void gort_mark_back(gort_mark *m) {
     }
     s->nruns = kept;
 }
-static inline void gort_mark_rewind(gort_mark *m) { if (m->s) gort_mark_back(m); }
+static inline void gort_mark_rewind(gort_mark *m) {
+    gort_sec *s = m->s;
+    if (!s) return;
+    /* no unit and no type since the mark: every chunk is the one it was, so only the pointers into them move back */
+    if (__builtin_expect(s == gort_sec_cur && !gort_rg_cur && s->pinned == m->pinned && s->nruns == m->nruns && s->ntyped == m->ntyped && !s->wipe, 1)) {
+        for (size_t i = 0; i < m->ntyped; i++) s->typed[i].cur = m->tcur[i];
+        if (m->cur) { GORT_SEC_POISON(m->cur, (size_t)(s->cur - m->cur)); s->cur = m->cur; }
+        return;
+    }
+    gort_mark_back(m);
+    gort_mark_take(m);       /* a chunk that was new is kept: from here on it is part of the mark, so the next rewind is short */
+}
 /* `secured { }` and `heap { }`. The current region is set aside too: an object made in a region from outside would not be in the arena. */
 typedef struct { gort_sec s; gort_sec *outer; gort_region *region; } gort_secblock;
 static inline void gort_sec_enter(gort_secblock *b, int kind) {

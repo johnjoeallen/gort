@@ -97,6 +97,31 @@ fn jumps(n: i64): i64 {
     }
     return sum
 }
+// several types, made before and inside the loop, and enough of them to cross chunks now and then: what is older than the loop must survive
+fn manyTypes(n: i64): i64 {
+    ref Node old = new Node { name: "old", next: null }
+    ref Box box = new Box { name: "box" }
+    var sum: i64 = 0
+    var i: i64 = 0
+    while (i < n) {
+        ref Extra x = new Extra { n: i }
+        ref Node a = new Node { name: "a" + str(x.n), next: null }
+        ref Box b = new Box { name: a.name }
+        if (i % 1000 == 999) {
+            var j: i64 = 0
+            while (j < 5000) { ref Node t = build(j) ; sum += t.name.length() as i64 ; j += 1000 }
+        }
+        sum += b.name.length() as i64
+        i += 1
+    }
+    return sum + old.name.length() as i64 + box.name.length() as i64
+}
+fn build(n: i64): ref Node {
+    ref Node head = new Node { name: "b", next: null }
+    var i: i64 = 0
+    while (i < n) { head = new Node { name: "b" + str(i), next: head } ; i += 1 }
+    return head
+}
 fn main() {
     stack {
         var sum = outOfOrder(100000)
@@ -114,6 +139,7 @@ fn main() {
         println(inRegion(20000))
         println(thrown(3000))
         println(jumps(3000))
+        println(manyTypes(20000))
     }
-    secured { stack { println(jumps(3000)) } }
+    secured { stack { println(jumps(3000)) ; println(manyTypes(3000)) } }
 }
