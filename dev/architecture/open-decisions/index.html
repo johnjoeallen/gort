@@ -1136,6 +1136,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="D21. Secured blocks: confined allocation, wiped on exit">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#heap-in-heap-a-full-allocator-per-block-heap-and-stack" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Heap in heap: a full allocator per block, heap { } and stack { }
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -1546,6 +1563,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="D21. Secured blocks: confined allocation, wiped on exit">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#heap-in-heap-a-full-allocator-per-block-heap-and-stack" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Heap in heap: a full allocator per block, heap { } and stack { }
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -1892,7 +1926,7 @@ fn treeCheck(depth: usize): i64 {
 | 3 | Runtime (region, chunks, cache) and codegen (holds, internal stores, the same-region check, scope exit, leak check) | 3 days |
 | 4 | Tests (<code>tests/ok</code>, <code>tests/err</code>, ASan), <code>bintrees</code> and <code>http-mid</code> request-data benchmarks, docs | 1-2 days |</p>
 <h2 id="d21-secured-blocks-confined-allocation-wiped-on-exit">D21. Secured blocks: confined allocation, wiped on exit<a class="headerlink" href="#d21-secured-blocks-confined-allocation-wiped-on-exit" title="Permanent link">&para;</a></h2>
-<p><em>Status: proposal. Nothing is built, and none of the rules below is decided.</em></p>
+<p><em>Status: v1 is built in gortc (<code>secured { }</code> and <code>reveal(x)</code>; <code>src/secure.rs</code>, the arena in <code>gort_rt0.h</code>, <code>tests/ok/secured*.gort</code>, <code>tests/err/secured_*.gort</code>, <code>tests/err/reveal_*.gort</code>). The sections up to "v1 as built" are the proposal; where they differ, that section is what the compiler does.</em></p>
 <p><strong>Problem.</strong> Keys, passwords and the strings built from them stay in freed heap memory until something else overwrites it, and any code can keep a handle to them. A program needs a way to say that what it allocates while handling a secret does not survive the handling.</p>
 <p><strong>Idea.</strong> A <code>secured { }</code> block has a private arena for every allocation made in its dynamic extent. No handle to anything in it can leave the block, and the arena is zeroed on every exit path.</p>
 <div class="highlight"><pre><span></span><code>var ok = false
@@ -1924,9 +1958,176 @@ secured {
 - <em>A secret string type wiped on release.</em> Smaller, but concatenation, parsing and callee temporaries still make ordinary copies.
 - <em>Reuse D20 regions and wipe when the last hold goes.</em> A stray hold delays the wipe without limit, and regions hold no strings or arrays.
 - <em>Zero every freed block everywhere.</em> No language change, but every program pays for it and nothing stops a handle being kept.</p>
-<p><strong>Recommendation.</strong> Build v1 with rules 1 to 5, allow parking (reading a secret from a socket needs it) and forbid <code>spawn</code> inside.</p>
-<p><strong>Open.</strong> The keyword (<code>secured</code>); the form of <code>reveal</code> and what types it accepts; whether functions are compiled twice (normal and secured) or find the arena at run time; how an exception thrown inside carries a message out; whether nested blocks each get an arena; whether to scrub the stack.</p>
+<p><strong>v1 as built.</strong>
+- <em>Syntax:</em> <code>secured { }</code>; <code>reveal(x)</code> takes a <code>String</code> or an array of plain values and returns a copy made outside the arena.
+- <em>Arena:</em> found at run time through a per-vthread current arena, so functions are not compiled twice. All arena memory comes from one reserved range, so every free path tells it apart by address. Memory dropped inside a block is used again there (see "Heap in heap" below). Units are <code>mlock</code>ed (best effort) and excluded from core dumps. Programs with no <code>secured</code> block compile none of this.
+- <em>Escape rule:</em> no handle is stored into anything declared or made outside the block, except a <code>reveal(..)</code> result or a literal assigned directly; a handle cannot be returned. Appending to, growing, <code>copyFrom</code> into or removing from an outer array are rejected. Writing a scalar is allowed anywhere. "Outside" is found by merging object graphs (each variable stands for everything reachable from it), with a summary per function for callees. It is coarse: a local object that was given an outer object cannot be appended to afterwards.
+- <em>Callees:</em> inferred. A call through a function value is rejected (no function type syntax for it yet), so <code>spawn</code> and callbacks are too. A <code>cleanup()</code> of a type made in the block is checked like any callee; the <code>cleanup()</code> of an outside object that dies inside the block runs with the arena set aside.
+- <em>C:</em> there are no FFI contracts yet. A C function may be lent a <code>String</code>, a plain array and its own receiver; <code>ref</code> arguments, function values, arrays of handles, and any handle given to a method of a generic <code>extern</code> type (a container) are rejected. A C function that keeps a <code>String</code> or array it was lent is <strong>not</strong> detected, and after the block it holds wiped or reused memory: this is a memory-safety error, not only a missed wipe.
+- <em>Exceptions:</em> one not caught inside passes through the edge of the block like through any other: the arena is wiped, and the enclosing <code>try</code> or the caller takes it, under the usual <code>throws</code> rules (NullValue included). If the exception object is in the arena, it is first copied out, field by field, so what was passed to it survives the wipe. This makes its fields an exit for data without a <code>reveal</code>, so the compiler warns for each <code>String</code> or array field that may carry data made inside the block, through callees too. Only a <code>reveal(..)</code>, a literal, or a place rooted in something from before the block is taken as not made inside; a local alias of an outside value is warned about. What the runtime or C raises itself is not followed; a <code>JsonError</code> message holds fixed text and a byte offset, not the input. A field may be what <code>reveal</code> takes, a plain value, or an optional of either; an exception with any other field, or with a <code>cleanup()</code>, must be caught inside. <code>throws Exception</code> therefore needs every exception in the program to qualify.
+- <em>Nesting and regions:</em> each nested block has its own arena. The current region is set aside, so a <code>region struct</code> inside needs its own <code>region { }</code> inside, also in callees.</p>
+<p><strong>Not done.</strong> Stack scrubbing; wiping on a trap (the process ends and the kernel reclaims the pages).</p>
 <p><strong>Found on the way.</strong> D20's current region was per OS thread, so a <code>region</code> block that parked could allocate into another vthread's region and trap. The scheduler now saves and restores it for each vthread (<code>tests/ok/region_park.gort</code>). A secured arena needs the same treatment.</p>
+<h3 id="heap-in-heap-a-full-allocator-per-block-heap-and-stack">Heap in heap: a full allocator per block, <code>heap { }</code> and <code>stack { }</code><a class="headerlink" href="#heap-in-heap-a-full-allocator-per-block-heap-and-stack" title="Permanent link">&para;</a></h3>
+<p><em>Status: built on the <code>heap-in-heap</code> branch (<code>gort_rt0.h</code>, <code>src/secure.rs</code>, <code>tests/ok/heap.gort</code>, <code>arena_reuse.gort</code>, <code>stack.gort</code>, <code>heap_in_secured_wipe.gort</code>). This replaces "nothing is reused inside a block" above.</em></p>
+<p><strong>Idea.</strong> The private arena is a heap of its own inside the process heap: it has its own free lists, and leaving the block discards the whole heap in one operation instead of dismantling it object by object. Without the wipe, the same heap is useful on its own.</p>
+<p><strong>Reuse.</strong> Each arena has free lists for the size classes (32 B to 64 KB), array headers and each object type. Anything larger takes 64 KB units of its own and gives them back when dropped, as does a region's chunk. Only the arena of the running block reuses memory; a drop that reaches an enclosing block's arena waits for that block to end. A <code>secured</code> arena does not zero on each drop: it zeroes everything once, when the block is left, so a dropped secret stays in the arena until then (unless its memory is reused). The one exception is a large piece given back to the unit pool mid-block, which is zeroed as it goes, because the end of the block no longer reaches it.</p>
+<p><strong>No teardown.</strong> A block is <em>self-contained</em> when everything it can hold a handle to was made in its own arena (or is a literal) and dropping it does nothing but drop. Its locals are then not released when it is left. This is decided per block at compile time, not per object, because the escape analysis does not follow <code>String</code>s. A block is <strong>not</strong> self-contained if it, or a function it calls, mentions a handle from before the block or in a global, uses <code>reveal</code> to copy out of this block, makes a type with a <code>cleanup()</code> or a region, calls a function value, or calls C that returns a handle other than an array. Blocks that are not keep their drops, which is always correct. The leak check counts live objects per arena and subtracts them at a skipped teardown.</p>
+<p><strong><code>heap { }</code>.</strong> The same confinement rules and the same arena, with no wipe and no <code>mlock</code>. Each thread keeps up to 64 units for its next block, so entering one takes no lock. A <code>heap</code> block inside a <code>secured</code> one, lexically or through a call, is wiped. <code>reveal(x)</code> now copies one arena out (to the enclosing block, or the ordinary heap when there is none), so an inner block cannot put data straight into unwiped memory past an outer <code>secured</code> one. There is no leak warning for exceptions leaving a <code>heap</code> block.</p>
+<p><strong><code>stack { }</code>.</strong> The same rules as <code>heap</code>, but the drop of a piece of memory does nothing: an allocation only moves a pointer, and Strings are not even counted. Objects and arrays still count, so <code>cleanup()</code> runs when the last handle goes and an array can grow again once a view of it is gone.</p>
+<p><em>Frees are assumed to be out of order unless the compiler proves otherwise.</em> The proof it has is per loop: if the condition and body of a loop keep no handle outside one iteration (the rule of an arena block, applied to the body), then everything an iteration allocated is dead when the next begins, and the pointer is moved back there, whatever order the drops came in. The loop may be in any function the block calls; outside a <code>stack</code> arena the mark does nothing. Three things stop a rewind at run time: a region open around the loop (it may hold a chunk taken in the iteration), a <code>reveal</code> that has copied into the arena since the loop began, and more than 8 object types in the arena. Leaving a loop by <code>break</code>, <code>return</code> or an exception does not rewind. Recursion and straight-line code are not covered: their memory waits for the end of the block.</p>
+<p>A program with a <code>stack</code> block pays a range test on every String retain and release, and a test per iteration in the loops that are marked.</p>
+<p><strong>Cleanups.</strong> An object with a <code>cleanup()</code> keeps the block's drops, and so does anything that holds it, however indirectly: the rule is applied where the object with the <code>cleanup()</code> is <em>made</em>, in the block or in a function it calls (<code>tests/ok/stack.gort</code>).</p>
+<p><strong>Measured</strong> (one machine, <code>cc</code> as gortc invokes it; small programs written for this, not the repo's benchmarks):</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>before</th>
+<th>after</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>secured</code> loop making 3 M temporary strings: peak memory</td>
+<td>282 MB</td>
+<td>1.4 MB</td>
+</tr>
+<tr>
+<td>same: time</td>
+<td>145 ms</td>
+<td>89 ms</td>
+</tr>
+<tr>
+<td>leaving a <code>secured</code> block holding a 20k-node list</td>
+<td>128 us</td>
+<td>13 us</td>
+</tr>
+<tr>
+<td>request-like <code>secured</code> block (12 structs, a few dozen strings)</td>
+<td>3.0 us</td>
+<td>1.6 us (mostly from not calling <code>mlock</code> again on a unit already locked)</td>
+</tr>
+<tr>
+<td>same request: ordinary heap against <code>heap { }</code></td>
+<td>0.94 us</td>
+<td>1.05 us (<strong>slower</strong>)</td>
+</tr>
+<tr>
+<td>building and dropping a 20k-node list: ordinary heap against <code>heap { }</code></td>
+<td>609 us</td>
+<td>590 us</td>
+</tr>
+</tbody>
+</table>
+<p>After the per-drop zeroing was removed and <code>stack { }</code> added (a later run, so compare within this table):</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>ordinary</th>
+<th><code>heap</code></th>
+<th><code>stack</code></th>
+<th><code>secured</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>request-like block, per request</td>
+<td>0.97 us</td>
+<td>1.05 us</td>
+<td>1.09 us</td>
+<td>1.72 us</td>
+</tr>
+<tr>
+<td>3 M temporary strings: peak memory</td>
+<td></td>
+<td>1.9 MB</td>
+<td>142 MB</td>
+<td>1.9 MB</td>
+</tr>
+<tr>
+<td>same: time</td>
+<td></td>
+<td>87 ms</td>
+<td>111 ms</td>
+<td>85 ms</td>
+</tr>
+</tbody>
+</table>
+<p>With the wipe at block end switched off in the generated C, <code>secured</code> took 1.04 us, the same as <code>heap</code>. So the cost of <code>secured</code> here is the final wipe, which zeroes each 64 KB unit whole however little of it was used. <strong>Wiping only what was written</strong> (done since that table): each unit records how far its block wrote, typed chunks are wiped up to the entries and bodies handed out, and anything not tracked is wiped whole. <code>secured</code> went from 1.73 us to 1.08 us per request, the same as <code>heap</code>. <code>tests/ok/wipe_all.gort</code> searches the arena for a marker after each kind of write.</p>
+<p><strong>Where the <code>heap</code> gap is</strong> (<code>perf stat</code>, per request): the ordinary loop runs 24,148 instructions in 5,332 cycles, <code>heap</code> 27,703 in 5,840. Removing the arena lookups (an experiment valid only with one arena) saves 1,231 of the 3,555 extra instructions but only 59 of the 508 extra cycles, so finding the arena is about an eighth of the gap in time. The rest is spread over the arena's allocate and free path and has not been broken down.</p>
+<p><strong><code>stack { }</code> as built now</strong> (this replaces the <code>stack</code> rows above). Mean of 7 runs:</p>
+<table>
+<thead>
+<tr>
+<th>Workload</th>
+<th>ordinary</th>
+<th><code>heap</code></th>
+<th><code>stack</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>request-like block, per request</td>
+<td>0.94 us</td>
+<td>1.07 us</td>
+<td>0.93 us</td>
+</tr>
+<tr>
+<td>3 M strings <code>"item " + str(i)</code>, dropped out of order: time, peak</td>
+<td>84 ms, 1.9 MB</td>
+<td></td>
+<td>82 ms, 2.0 MB</td>
+</tr>
+<tr>
+<td>the same dropped in order</td>
+<td>83 ms, 2.1 MB</td>
+<td></td>
+<td>82 ms, 1.9 MB</td>
+</tr>
+</tbody>
+</table>
+<p>An earlier version moved the pointer back when the newest allocation was freed: 1.06 us on the request, and 142 MB on the out-of-order strings.</p>
+<p><strong>Inline arena paths</strong> (this replaces the arena timings above; full matrix in <code>bench/arena/results.md</code>). The earlier gap was mostly the implementation: an arena looked up each type's chunk with a function call on every <code>new</code> and drop, where the ordinary heap has an inline free list, and a <code>stack</code> loop saved and restored the arena's state through a function on every iteration. A type now remembers its slot, the hit is one inline comparison, and a rewind that took no new unit only restores pointers. On 300 M short-lived objects:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>ordinary</th>
+<th><code>heap</code> before</th>
+<th><code>heap</code></th>
+<th><code>stack</code> before</th>
+<th><code>stack</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>time</td>
+<td>400 ms</td>
+<td>1,031 ms</td>
+<td>519 ms</td>
+<td>1,465 ms</td>
+<td>679 ms</td>
+</tr>
+<tr>
+<td>instructions per object</td>
+<td>27</td>
+<td>122</td>
+<td>65</td>
+<td>182</td>
+<td>93</td>
+</tr>
+</tbody>
+</table>
+<p>The arenas still run a test at run time for whether they are in one, and <code>stack</code> still calls its drop, which finds that there is nothing to free.</p>
+<p><strong>Memory and fragmentation.</strong></p>
+<ul>
+<li><em><code>heap</code> and <code>secured</code>:</em> sizes are rounded to powers of two from 32 B to 64 KB (up to half of a piece unused), and a freed piece serves only its own size class or object type. The ordinary allocator rounds the same way and never returns its 64 KB chunks.</li>
+<li><em><code>stack</code>:</em> rounds only to 16 bytes and has no free lists. A rewound loop stays at the size of one iteration; anything else stays until the block ends, so a long loop that keeps something (appending to a list, say) keeps every temporary too and can reach the 4 GiB range and trap.</li>
+<li><em>All arenas:</em> everything goes back at block end, so no fragmentation outlives the block. A thread keeps up to 64 single units (4 MB) for its next block and does not return them to the system.</li>
+<li><em>Waste inside an arena:</em> each object type takes a 64 KB unit of address space however few objects it has, a piece over 64 KB is rounded up to whole units, and the end of a unit is left when the next request does not fit. Only pages that are written take physical memory.</li>
+</ul>
 
 
 

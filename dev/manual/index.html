@@ -864,6 +864,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#secured-blocks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Secured blocks
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Secured blocks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#heap-blocks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Heap blocks
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#9-keeping-this-page-current" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1616,6 +1644,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#secured-blocks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Secured blocks
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Secured blocks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#heap-blocks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Heap blocks
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#9-keeping-this-page-current" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1898,6 +1954,32 @@ struct A {
 <p>An <code>aspect</code> holds advice (<code>@before</code>, <code>@after</code>, <code>@afterReturning</code>, <code>@afterThrowing</code>, <code>@around</code>) that the compiler weaves into function executions picked by a fully qualified annotation (<code>@around(@http.traced)</code> matches <code>@http.traced fn f()</code>) or a package/name glob. <code>@around</code> advice is generic in the result type (<code>fn timed&lt;R&gt;(jp: JoinPoint&lt;R&gt;): R</code>), so one advice wraps functions with different return types. There is no runtime cost for a function nothing matches, and <code>gortc --notes</code> lists each woven function. Woven code is checked like any other: advice that may park is rejected on a <code>fn[nopark]</code> target, advice on <code>cleanup()</code> may not park or throw, and advice runs outside the target's <code>sync</code> body. See <a href="../architecture/open-decisions/#d19-aspects-compile-time-weaving">D19</a>.</p>
 <h2 id="8-errors">8. Errors<a class="headerlink" href="#8-errors" title="Permanent link">&para;</a></h2>
 <p>Errors are exceptions, declared with <code>throws</code>. <code>throw Name(args)</code> needs a declared exception (the compiler reports a throw that is not declared as <code>may be thrown here</code>). A function with a result must return on every path (<code>may end without returning a value</code>). This section is thin: the full exception rules are not yet written up here.</p>
+<h2 id="secured-blocks">Secured blocks<a class="headerlink" href="#secured-blocks" title="Permanent link">&para;</a></h2>
+<p>A <code>secured { }</code> block is for code that handles keys and passwords. Everything allocated while it runs, in the functions it calls too, comes from a private arena that is zeroed when the block is left, by any path.</p>
+<div class="highlight"><pre><span></span><code>var ok = false
+var token = ""
+secured {
+    let key = loadKey(path)          // in the private arena
+    let msg = prefix + user          // so is this concatenation
+    ok = verify(key, msg)            // a scalar may be assigned out
+    token = reveal(sign(key, msg))   // anything larger leaves only through reveal
+}                                    // arena zeroed here
+</code></pre></div>
+<p>The compiler rejects whatever would keep a handle past the block: storing one into something from outside (directly, through an alias or in a callee), returning one, <code>spawn</code>, calls through function values, and C functions that may keep what they are given. Parking is allowed.</p>
+<p>An exception needs no special handling: one not caught inside the block wipes the arena on its way through, then goes to the enclosing <code>try</code> or out of the function, which declares it in <code>throws</code> as usual. What was passed to the exception is copied out first, so it survives the wipe: <strong>do not put a secret in an exception.</strong></p>
+<div class="highlight"><pre><span></span><code>fn login(user: String) throws Denied {
+    secured {
+        let key = loadKey(user)
+        if (!check(key)) { throw Denied(user) }   // wiped, then Denied carries `user` to the caller
+    }
+}
+</code></pre></div>
+<p>The compiler warns when a <code>String</code> or array made inside the block leaves this way. <code>reveal(..)</code> around the value says it is meant, and silences the warning; for a throw inside a callee, where <code>reveal</code> cannot be written, catch it in the block and throw again with <code>reveal</code>. Values from before the block, literals and scalars raise no warning.</p>
+<p>An exception that may leave a block can have fields of plain values, <code>String</code>, arrays of plain values and optionals of these, and no <code>cleanup()</code>. Any other must be caught inside.</p>
+<p>Limits: the stack and registers are not scrubbed; a secret already held in an outside <code>String</code> is not erased (read it inside the block); kernel and C library buffers and swap are out of reach; and code can copy a secret out one scalar at a time. <strong>A C function that keeps a <code>String</code> or array it was lent is not detected, and is left pointing at wiped memory.</strong> Memory dropped inside the block is used again inside it. It is not wiped as it is dropped: the wipe happens when the block is left (only a piece over 64 KB, which is given back early, is wiped then). The full rules are in <a href="../architecture/open-decisions/#d21-secured-blocks-confined-allocation-wiped-on-exit">D21</a>.</p>
+<h3 id="heap-blocks">Heap blocks<a class="headerlink" href="#heap-blocks" title="Permanent link">&para;</a></h3>
+<p><code>heap { }</code> is a <code>secured</code> block without the wipe: everything allocated while it runs comes from a private heap that is given back as a whole when the block is left. The same rules apply (nothing made inside may be kept outside, data leaves through <code>reveal</code>, no calls through function values). Do not expect it to be faster than ordinary allocation for small pieces of work; it can help where a block builds a large structure and throws all of it away. A <code>heap</code> block inside a <code>secured</code> one is wiped.</p>
+<p><code>stack { }</code> is the experimental variant with stack-style allocation: dropping something does not give its memory back. Instead, a loop whose iterations keep nothing (nothing is assigned, appended or stored to anything declared outside the loop body) starts each iteration where the loop began, so it stays flat whatever order it drops in. A loop that does keep something, recursion, and straight-line code use memory until the block ends. <code>cleanup()</code> runs when the last handle goes, as everywhere.</p>
 <h2 id="9-keeping-this-page-current">9. Keeping this page current<a class="headerlink" href="#9-keeping-this-page-current" title="Permanent link">&para;</a></h2>
 <p>When a change touches a rule above:</p>
 <ol>
