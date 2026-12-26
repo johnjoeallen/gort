@@ -25,9 +25,6 @@ pub fn generate(prog: &Program) -> String {
     if has_secured(prog) {
         out.push_str("#define GORT_SECURED 1\n");
     }
-    if has_stack(prog) {
-        out.push_str("#define GORT_STACKS 1\n");
-    }
     if atomic_refs() {
         out.push_str("#define GORT_ATOMIC_REFS 1\n");
     }
@@ -176,18 +173,9 @@ fn sec_export(prog: &Program) -> String {
 
 /// Does the program have a `secured { }` block? Only then is the private arena's code, and its test on every free path, compiled in.
 fn has_secured(prog: &Program) -> bool {
-    has_arena(prog, |_| true)
-}
-
-/// A `stack { }` block makes every String retain and release ask whether the string is in one.
-fn has_stack(prog: &Program) -> bool {
-    has_arena(prog, |k| k == ArenaKind::Stack)
-}
-
-fn has_arena(prog: &Program, want: impl Fn(ArenaKind) -> bool) -> bool {
     let mut found = false;
     for b in prog.fns.iter().filter_map(|f| f.body.as_ref()) {
-        crate::sema::walk_stmts(b, &mut |s| found |= matches!(s.kind, TS::Secured(_, k) if want(k)));
+        crate::sema::walk_stmts(b, &mut |s| found |= matches!(s.kind, TS::Secured(..)));
     }
     found
 }

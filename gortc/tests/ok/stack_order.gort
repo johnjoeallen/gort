@@ -1,0 +1,31 @@
+package t
+// D21: in `stack { }` freeing the newest allocation moves the pointer back, so code that frees in the reverse order of allocation stays at the
+// size of what is live: the resident size barely moves over the second half of the loop.
+extern fn rssKb(): i64
+struct Pair { a: i64, b: i64 }
+fn inOrder(rounds: i64): i64 {
+    var sum: i64 = 0
+    var i: i64 = 0
+    while (i < rounds) {                        // alloc, alloc, alloc ... and at the end of each round: free, free, free
+        let a = str(i)
+        ref Pair p = new Pair { a: i, b: i }
+        let b = str(i + 1)
+        let xs = "abc".toBytes()
+        sum += a.length() as i64 + b.length() as i64 + xs.length() as i64 + p.a
+        i += 1
+    }
+    return sum
+}
+fn main() {
+    var warm: i64 = 0
+    var grown: i64 = 0
+    var sum: i64 = 0
+    stack {
+        sum = inOrder(100000)
+        warm = rssKb()
+        sum += inOrder(1000000)
+        grown = rssKb() - warm
+    }
+    println(sum)
+    println(grown < 2000)
+}
