@@ -439,7 +439,7 @@ secured {
 
 **`heap { }`.** The same confinement rules and the same arena, with no wipe and no `mlock`. Each thread keeps up to 64 units for its next block, so entering one takes no lock. A `heap` block inside a `secured` one, lexically or through a call, is wiped. `reveal(x)` now copies one arena out (to the enclosing block, or the ordinary heap when there is none), so an inner block cannot put data straight into unwiped memory past an outer `secured` one. There is no leak warning for exceptions leaving a `heap` block.
 
-**`stack { }`.** An experiment in stack-style allocation: the same rules and arena as `heap`, but no free lists. Allocation bumps a pointer (or a type's chunk), and a drop takes memory back only if it is the newest allocation there; anything else stays until the block is left. Counts, releases and `cleanup()` work as everywhere else, because called functions are compiled once.
+**`stack { }`.** The same rules as `heap`, but an allocation only moves a pointer and **nothing is freed before the block ends**. Strings there are not counted at all: retain and release return at once. Objects and arrays still count, so `cleanup()` runs when the last handle goes and an array can grow again once a view of it is gone, but their memory stays. Programs with a `stack` block pay a range test on every String retain and release.
 
 **Cleanups.** An object with a `cleanup()` keeps the block's drops, and so does anything that holds it, however indirectly: the rule is applied where the object with the `cleanup()` is *made*, in the block or in a function it calls (`tests/ok/stack.gort`).
 
@@ -466,8 +466,20 @@ With the wipe at block end switched off in the generated C, `secured` took 1.04 
 
 **Where the `heap` gap is** (`perf stat`, per request): the ordinary loop runs 24,148 instructions in 5,332 cycles, `heap` 27,703 in 5,840. Removing the arena lookups (an experiment valid only with one arena) saves 1,231 of the 3,555 extra instructions but only 59 of the 508 extra cycles, so finding the arena is about an eighth of the gap in time. The rest is spread over the arena's allocate and free path and has not been broken down.
 
-**Conclusion on `stack { }`.** Not faster than `heap { }`, and it grows without bound in loops: in `"item " + str(i)` the temporary is dropped while something newer exists, so it is never taken back. A drop still has to find the owning arena, which is the same work `heap` does. A real stack discipline would need the releases not to be emitted at all, meaning a second compiled copy of every function called from such a block.
+**`stack { }` as built now** (this replaces the `stack` rows above, which were for a version that took back its newest allocation). One run per row, mean of 5:
 
-**Conclusion on `heap { }`.** It is not a speed feature as it stands. The ordinary allocator is already a set of thread-local free lists, so an inner heap has little to beat: it saves the final walk and pays for finding the owning arena on every free. It does not help `http-mid` either: a `heap` block around a request is rejected, because `dispatch` reaches the route handlers through function values and appends to the slot outside. Keep it only if the rules are relaxed (function types that declare themselves confinable) or for work that builds large short-lived structures; otherwise remove the keyword and keep the reuse and the skipped teardown for `secured`.
+| Workload | ordinary | `heap` | `stack` | `secured` |
+|---|---|---|---|---|
+| request-like block, per request | 0.95 us | 1.07 us | 0.98 us | 1.08 us |
+| 3 M temporary strings: time, peak | 84 ms, 1.8 MB | 88 ms, 1.9 MB | 131 ms, 283 MB | 87 ms, 2.0 MB |
+| 20 M appends to one array | 30 ms, 51 MB | 37 ms, 51 MB | 37 ms, 67 MB | 37 ms, 67 MB |
+| 200k short strings dropped, then 200k long ones | 21 ms, 52 MB | 23 ms, 51 MB | 24 ms, 70 MB | 23 ms, 51 MB |
 
-**Costs.** A dropped block is rounded up to its size class and is reused only for that class. Arena memory, `heap` included, is excluded from core dumps. The address range is now 4 GiB, shared by every arena live at once, and each object type a block makes takes a 64 KB unit, so very many blocks parked at once could exhaust it (a trap).
+(The `strings`, `grow` and two-phase rows were measured before the inline bump path was added.) On the request, `stack` runs fewer cycles than the ordinary loop in a program that already has arena support (5,038 against 5,361), and is about 3% slower than a program without it.
+
+**Memory and fragmentation.**
+
+- *`heap` and `secured`:* sizes are rounded to powers of two from 32 B to 64 KB (up to half of a piece unused), and a freed piece serves only its own size class or object type. The ordinary allocator rounds the same way and never returns its 64 KB chunks.
+- *`stack`:* rounds only to 16 bytes and has no holes, but reuses nothing, so memory follows the total allocated, not the live amount. A long loop can reach the 4 GiB range and trap.
+- *All arenas:* everything goes back at block end, so no fragmentation outlives the block. A thread keeps up to 64 single units (4 MB) for its next block and does not return them to the system.
+- *Waste inside an arena:* each object type takes a 64 KB unit of address space however few objects it has, a piece over 64 KB is rounded up to whole units, and the end of a unit is left when the next request does not fit. Only pages that are written take physical memory.

@@ -7,4 +7,8 @@ cleanup in heap
 body
 cleanup in secured
 37
+cleanup when dropped
+after the drop
+node-5 node-6 6
+20
 4

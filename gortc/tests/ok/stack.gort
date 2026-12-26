@@ -1,7 +1,7 @@
 package t
-// D21: `stack { }` is a private arena that only takes back its newest allocation. Memory dropped out of order stays until the block ends, and
-// reuse after taking the newest back must be sound (this runs under ASan). Objects that hold a `ref` to something with a cleanup() keep their
-// drops, wherever they were made.
+// D21: in `stack { }` an allocation only moves a pointer and nothing is freed before the block ends. Strings there are not counted. Objects and
+// arrays still are, so a cleanup() runs when the last handle goes (not at the end of the block), and an array can grow again once a view of it
+// is gone. Objects that hold a `ref` to something with a cleanup() keep their drops, wherever they were made.
 struct Node { name: String, next: ref Node? }
 struct Guard {
     who: String
@@ -60,6 +60,36 @@ fn inWrapper() {
         println("body")
     }
 }
+fn view(xs: Array<u8>): i64 { return xs[0..2].length() as i64 }
+// the drop order is that of any other block
+fn timing() {
+    stack {
+        {
+            ref Wrap w = wrapped("when dropped")
+        }
+        println("after the drop")
+        var xs = "abc".toBytes()
+        let n = view(xs)
+        xs.append(4 as u8)                      // the view's count on `xs` is gone
+        var kept = label(5)
+        let again = kept
+        kept = label(6)
+        println(again + " " + kept + " " + str(xs.length() as i64 + n))
+    }
+}
+// a String from outside is counted as usual; one that an outer heap arena made dies there
+fn mixed(outer: String): i64 {
+    var n: i64 = 0
+    heap {
+        let mid = label(7) + outer
+        stack {
+            let a = mid
+            let b = outer
+            n = a.length() as i64 + b.length() as i64
+        }
+    }
+    return n
+}
 fn nested(): i64 {
     var n: i64 = 0
     stack {
@@ -78,6 +108,8 @@ fn main() {
     println(large())
     inWrapper()
     println(nested())
+    timing()
+    println(mixed(label(88)))
     var stack = Array<i64>()                                       // only a keyword before `{`
     stack.append(4)
     println(stack[0])
