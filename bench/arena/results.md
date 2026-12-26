@@ -7,101 +7,101 @@ Times of the 30-40 ms rows move by several ms between runs. Peak memory is `VmHW
 
 | Workload | ordinary | heap | stack | secured |
 |---|---|---|---|---|
-| request, block each | 190 | 212 | 192 | 213 |
-| request, one block | 190 | 208 | 186 | 207 |
-| temporaries, in order | 84 | 92 | 85 | 93 |
-| temporaries, out of order | 84 | 93 | 85 | 93 |
-| objects only | 4 | 5 | 7 | 5 |
-| replace one value | 84 | 93 | 143 | 92 |
-| keep output, temporaries | 38 | 41 | 77 | 40 |
-| grow one array | 29 | 37 | 37 | 37 |
-| build a list, drop it | 32 | 35 | 30 | 35 |
-| hold a list to block end | 32 | 28 | 27 | 29 |
-| two phases | 20 | 23 | 23 | 22 |
-| recursion | 30 | 34 | 51 | 34 |
+| request, block each | 198 | 212 | 190 | 212 |
+| request, one block | 198 | 207 | 182 | 207 |
+| temporaries, in order | 87 | 93 | 84 | 93 |
+| temporaries, out of order | 87 | 93 | 85 | 93 |
+| objects only | 7 | 5 | 7 | 5 |
+| replace one value | 87 | 94 | 145 | 94 |
+| keep output, temporaries | 39 | 41 | 78 | 40 |
+| grow one array | 37 | 37 | 37 | 37 |
+| build a list, drop it | 34 | 35 | 31 | 35 |
+| hold a list to block end | 34 | 28 | 27 | 29 |
+| two phases | 21 | 22 | 23 | 21 |
+| recursion | 31 | 34 | 52 | 34 |
 
 ### Peak resident memory, MB, no cleanup() (`cc -O1`, median of 7)
 
 | Workload | ordinary | heap | stack | secured |
 |---|---|---|---|---|
-| request, block each | 1.7 | 1.7 | 1.6 | 1.8 |
-| request, one block | 1.6 | 1.7 | 1.6 | 1.8 |
-| temporaries, in order | 1.6 | 1.7 | 1.6 | 1.8 |
+| request, block each | 1.6 | 1.6 | 1.7 | 1.8 |
+| request, one block | 1.6 | 1.7 | 1.7 | 1.8 |
+| temporaries, in order | 1.6 | 1.6 | 1.6 | 1.7 |
 | temporaries, out of order | 1.6 | 1.7 | 1.7 | 1.7 |
-| objects only | 1.6 | 1.6 | 1.7 | 1.7 |
-| replace one value | 1.6 | 1.7 | 345.2 | 1.7 |
-| keep output, temporaries | 25.5 | 25.5 | 239.6 | 33.8 |
-| grow one array | 49.3 | 49.2 | 65.1 | 65.7 |
-| build a list, drop it | 4.2 | 4.1 | 4.7 | 4.1 |
-| hold a list to block end | 4.2 | 3.5 | 4.1 | 3.5 |
+| objects only | 1.7 | 1.6 | 1.6 | 1.7 |
+| replace one value | 1.6 | 1.7 | 345.2 | 1.8 |
+| keep output, temporaries | 25.6 | 25.6 | 239.7 | 33.8 |
+| grow one array | 49.2 | 49.2 | 65.1 | 65.7 |
+| build a list, drop it | 4.2 | 4.1 | 4.7 | 4.2 |
+| hold a list to block end | 4.1 | 3.5 | 4.1 | 3.6 |
 | two phases | 51.2 | 50.5 | 68.9 | 50.5 |
-| recursion | 1.6 | 1.6 | 121.7 | 1.8 |
+| recursion | 1.7 | 1.6 | 121.8 | 1.8 |
 
 ### Time, ms, with cleanup() (`cc -O1`, median of 7)
 
 | Workload | ordinary | heap | stack | secured |
 |---|---|---|---|---|
-| request, block each | 190 | 210 | 194 | 213 |
-| request, one block | 191 | 206 | 188 | 207 |
-| temporaries, in order | 85 | 93 | 88 | 93 |
-| temporaries, out of order | 85 | 95 | 87 | 92 |
-| objects only | 4 | 7 | 8 | 7 |
-| replace one value | 85 | 95 | 145 | 94 |
-| keep output, temporaries | 38 | 42 | 77 | 42 |
-| grow one array | 29 | 37 | 37 | 37 |
-| build a list, drop it | 33 | 36 | 31 | 37 |
-| hold a list to block end | 32 | 36 | 31 | 37 |
-| two phases | 20 | 22 | 23 | 22 |
-| recursion | 31 | 34 | 53 | 34 |
+| request, block each | 199 | 212 | 192 | 213 |
+| request, one block | 198 | 208 | 184 | 209 |
+| temporaries, in order | 88 | 94 | 87 | 95 |
+| temporaries, out of order | 89 | 95 | 87 | 95 |
+| objects only | 8 | 7 | 8 | 7 |
+| replace one value | 88 | 94 | 148 | 93 |
+| keep output, temporaries | 39 | 41 | 79 | 41 |
+| grow one array | 36 | 37 | 37 | 37 |
+| build a list, drop it | 36 | 36 | 32 | 37 |
+| hold a list to block end | 36 | 36 | 33 | 37 |
+| two phases | 22 | 22 | 24 | 22 |
+| recursion | 31 | 35 | 53 | 35 |
 
 ### Peak resident memory, MB, with cleanup() (`cc -O1`, median of 7)
 
 | Workload | ordinary | heap | stack | secured |
 |---|---|---|---|---|
-| request, block each | 1.7 | 1.7 | 1.7 | 1.8 |
-| request, one block | 1.7 | 1.6 | 1.7 | 1.8 |
-| temporaries, in order | 1.6 | 1.6 | 1.6 | 1.8 |
-| temporaries, out of order | 1.6 | 1.6 | 1.7 | 1.8 |
-| objects only | 1.6 | 1.6 | 1.6 | 1.7 |
-| replace one value | 1.7 | 1.6 | 345.2 | 1.8 |
-| keep output, temporaries | 25.5 | 25.5 | 239.6 | 33.7 |
+| request, block each | 1.6 | 1.6 | 1.7 | 1.8 |
+| request, one block | 1.7 | 1.7 | 1.6 | 1.8 |
+| temporaries, in order | 1.6 | 1.6 | 1.7 | 1.8 |
+| temporaries, out of order | 1.7 | 1.7 | 1.7 | 1.8 |
+| objects only | 1.7 | 1.6 | 1.7 | 1.7 |
+| replace one value | 1.7 | 1.7 | 345.2 | 1.8 |
+| keep output, temporaries | 25.6 | 25.5 | 239.6 | 33.8 |
 | grow one array | 49.3 | 49.3 | 65.3 | 65.7 |
-| build a list, drop it | 4.1 | 4.1 | 4.8 | 4.1 |
-| hold a list to block end | 4.1 | 4.1 | 4.8 | 4.2 |
+| build a list, drop it | 4.1 | 4.1 | 4.7 | 4.1 |
+| hold a list to block end | 4.1 | 4.1 | 4.7 | 4.2 |
 | two phases | 51.2 | 50.5 | 68.8 | 50.5 |
-| recursion | 1.6 | 1.7 | 121.7 | 1.7 |
+| recursion | 1.6 | 1.6 | 121.7 | 1.8 |
 
 ### Time, ms, no cleanup() (`cc -O2`, median of 7)
 
 | Workload | ordinary | heap | stack | secured |
 |---|---|---|---|---|
-| request, block each | 187 | 203 | 169 | 205 |
-| request, one block | 186 | 201 | 166 | 202 |
-| temporaries, in order | 84 | 90 | 76 | 90 |
-| temporaries, out of order | 84 | 90 | 77 | 90 |
-| objects only | 1 | 5 | 6 | 5 |
-| replace one value | 84 | 91 | 138 | 90 |
-| keep output, temporaries | 38 | 41 | 73 | 40 |
-| grow one array | 37 | 41 | 37 | 41 |
-| build a list, drop it | 31 | 33 | 27 | 33 |
-| hold a list to block end | 31 | 26 | 24 | 27 |
+| request, block each | 198 | 205 | 167 | 207 |
+| request, one block | 199 | 203 | 164 | 202 |
+| temporaries, in order | 89 | 90 | 79 | 90 |
+| temporaries, out of order | 90 | 90 | 80 | 90 |
+| objects only | 2 | 6 | 8 | 6 |
+| replace one value | 88 | 90 | 140 | 91 |
+| keep output, temporaries | 40 | 39 | 74 | 39 |
+| grow one array | 40 | 41 | 41 | 37 |
+| build a list, drop it | 33 | 33 | 28 | 33 |
+| hold a list to block end | 33 | 26 | 25 | 27 |
 | two phases | 20 | 21 | 22 | 21 |
-| recursion | 29 | 32 | 49 | 32 |
+| recursion | 31 | 33 | 50 | 33 |
 
 ### Peak resident memory, MB, no cleanup() (`cc -O2`, median of 7)
 
 | Workload | ordinary | heap | stack | secured |
 |---|---|---|---|---|
-| request, block each | 1.7 | 1.6 | 1.6 | 1.8 |
+| request, block each | 1.7 | 1.7 | 1.7 | 1.8 |
 | request, one block | 1.7 | 1.7 | 1.6 | 1.8 |
-| temporaries, in order | 1.7 | 1.7 | 1.7 | 1.8 |
-| temporaries, out of order | 1.7 | 1.6 | 1.6 | 1.8 |
-| objects only | 1.7 | 1.6 | 1.6 | 1.7 |
-| replace one value | 1.6 | 1.6 | 345.2 | 1.8 |
-| keep output, temporaries | 25.5 | 25.5 | 239.6 | 33.8 |
-| grow one array | 49.4 | 49.2 | 65.1 | 65.7 |
-| build a list, drop it | 4.2 | 4.1 | 4.7 | 4.1 |
-| hold a list to block end | 4.2 | 3.5 | 4.1 | 3.5 |
+| temporaries, in order | 1.6 | 1.6 | 1.6 | 1.8 |
+| temporaries, out of order | 1.6 | 1.6 | 1.7 | 1.8 |
+| objects only | 1.6 | 1.6 | 1.6 | 1.7 |
+| replace one value | 1.7 | 1.6 | 345.2 | 1.8 |
+| keep output, temporaries | 25.6 | 25.5 | 239.7 | 33.8 |
+| grow one array | 49.3 | 49.2 | 65.1 | 65.7 |
+| build a list, drop it | 4.2 | 4.1 | 4.8 | 4.1 |
+| hold a list to block end | 4.1 | 3.5 | 4.1 | 3.5 |
 | two phases | 51.2 | 50.5 | 68.9 | 50.5 |
 | recursion | 1.6 | 1.6 | 121.7 | 1.8 |
 
@@ -109,35 +109,35 @@ Times of the 30-40 ms rows move by several ms between runs. Peak memory is `VmHW
 
 | Workload | ordinary | heap | stack | secured |
 |---|---|---|---|---|
-| request, block each | 189 | 204 | 170 | 206 |
-| request, one block | 188 | 201 | 167 | 202 |
-| temporaries, in order | 85 | 92 | 79 | 92 |
-| temporaries, out of order | 85 | 92 | 80 | 92 |
-| objects only | 4 | 6 | 8 | 6 |
-| replace one value | 85 | 91 | 141 | 91 |
-| keep output, temporaries | 38 | 41 | 74 | 41 |
-| grow one array | 37 | 44 | 41 | 41 |
-| build a list, drop it | 32 | 33 | 28 | 34 |
-| hold a list to block end | 32 | 33 | 28 | 34 |
-| two phases | 20 | 21 | 23 | 21 |
-| recursion | 30 | 32 | 50 | 32 |
+| request, block each | 200 | 206 | 170 | 207 |
+| request, one block | 201 | 204 | 166 | 202 |
+| temporaries, in order | 89 | 92 | 82 | 92 |
+| temporaries, out of order | 91 | 92 | 82 | 91 |
+| objects only | 3 | 7 | 9 | 7 |
+| replace one value | 89 | 92 | 142 | 92 |
+| keep output, temporaries | 40 | 40 | 75 | 40 |
+| grow one array | 40 | 41 | 40 | 40 |
+| build a list, drop it | 34 | 34 | 29 | 34 |
+| hold a list to block end | 34 | 34 | 29 | 34 |
+| two phases | 21 | 22 | 23 | 21 |
+| recursion | 31 | 33 | 52 | 33 |
 
 ### Peak resident memory, MB, with cleanup() (`cc -O2`, median of 7)
 
 | Workload | ordinary | heap | stack | secured |
 |---|---|---|---|---|
-| request, block each | 1.6 | 1.6 | 1.7 | 1.8 |
-| request, one block | 1.7 | 1.7 | 1.7 | 1.8 |
+| request, block each | 1.7 | 1.7 | 1.7 | 1.8 |
+| request, one block | 1.6 | 1.6 | 1.6 | 1.8 |
 | temporaries, in order | 1.6 | 1.6 | 1.6 | 1.8 |
-| temporaries, out of order | 1.6 | 1.7 | 1.6 | 1.8 |
+| temporaries, out of order | 1.7 | 1.6 | 1.7 | 1.8 |
 | objects only | 1.7 | 1.7 | 1.7 | 1.7 |
 | replace one value | 1.6 | 1.7 | 345.2 | 1.8 |
-| keep output, temporaries | 25.5 | 25.5 | 239.7 | 33.8 |
-| grow one array | 49.3 | 49.3 | 65.1 | 65.7 |
-| build a list, drop it | 4.1 | 4.1 | 4.8 | 4.1 |
-| hold a list to block end | 4.1 | 4.1 | 4.7 | 4.1 |
-| two phases | 51.2 | 50.5 | 68.9 | 50.6 |
-| recursion | 1.6 | 1.6 | 121.8 | 1.8 |
+| keep output, temporaries | 25.6 | 25.5 | 239.7 | 33.8 |
+| grow one array | 49.2 | 49.2 | 65.0 | 65.7 |
+| build a list, drop it | 4.2 | 4.1 | 4.7 | 4.1 |
+| hold a list to block end | 4.1 | 4.1 | 4.8 | 4.1 |
+| two phases | 51.2 | 50.5 | 68.9 | 50.5 |
+| recursion | 1.6 | 1.6 | 121.7 | 1.8 |
 
 - **request, block each:** 200k requests of about 100 allocations, a block around each.
 - **request, one block:** the same 200k requests inside one block.
