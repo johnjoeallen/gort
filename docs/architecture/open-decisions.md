@@ -480,6 +480,15 @@ With the wipe at block end switched off in the generated C, `secured` took 1.04 
 
 An earlier version moved the pointer back when the newest allocation was freed: 1.06 us on the request, and 142 MB on the out-of-order strings.
 
+**Inline arena paths** (this replaces the arena timings above; full matrix in `bench/arena/results.md`). The earlier gap was mostly the implementation: an arena looked up each type's chunk with a function call on every `new` and drop, where the ordinary heap has an inline free list, and a `stack` loop saved and restored the arena's state through a function on every iteration. A type now remembers its slot, the hit is one inline comparison, and a rewind that took no new unit only restores pointers. On 300 M short-lived objects:
+
+| | ordinary | `heap` before | `heap` | `stack` before | `stack` |
+|---|---|---|---|---|---|
+| time | 400 ms | 1,031 ms | 519 ms | 1,465 ms | 679 ms |
+| instructions per object | 27 | 122 | 65 | 182 | 93 |
+
+The arenas still run a test at run time for whether they are in one, and `stack` still calls its drop, which finds that there is nothing to free.
+
 **Memory and fragmentation.**
 
 - *`heap` and `secured`:* sizes are rounded to powers of two from 32 B to 64 KB (up to half of a piece unused), and a freed piece serves only its own size class or object type. The ordinary allocator rounds the same way and never returns its 64 KB chunks.

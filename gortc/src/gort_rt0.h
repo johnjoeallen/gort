@@ -897,7 +897,7 @@ static inline void gort_rg_chk(const void *owner, const void *v) {
 typedef struct { gort_sec *s; size_t nruns, ntyped, pinned; char *cur, *end; char *tcur[GORT_SEC_INLINE], *tend[GORT_SEC_INLINE]; } gort_mark;
 static inline void gort_mark_take(gort_mark *m) {
     gort_sec *s = gort_sec_cur;
-    m->s = NULL;
+    m->s = NULL; m->cur = m->end = NULL;
     if (!s || !s->stack || s->ntyped > GORT_SEC_INLINE) return;
     m->s = s; m->nruns = s->nruns; m->ntyped = s->ntyped; m->pinned = s->pinned; m->cur = s->cur; m->end = s->end;
     for (size_t i = 0; i < s->ntyped; i++) { m->tcur[i] = s->typed[i].cur; m->tend[i] = s->typed[i].end; }
