@@ -1,0 +1,53 @@
+// What one thread allocates and another frees must come back to the allocator: memory stays flat however much changes hands.
+// Each message is an object, a String and an Array with its data, so every one of the runtime's free lists is crossed.
+package t
+struct Msg { n: i64, text: String, data: shared Array<u8> }
+struct Box { msg: Ref<Msg>?, sum: i64 }
+extern fn startThread(body: fn())
+extern fn joinAll()
+extern fn giveUp()
+extern fn rssKb(): i64
+
+fn make(i: i64): Ref<Msg> {
+    let text = "message " + str(i)
+    return new Msg { n: i, text: text, data: text.toBytes() }
+}
+fn produce(box: Ref<Box>, count: i64) {
+    var i: i64 = 0
+    while (i < count) {
+        var put = false
+        sync (writes box) { if (box.msg == null) { box.msg = make(i) ; put = true } }
+        if (put) { i += 1 } else { giveUp() }
+    }
+}
+fn consume(box: Ref<Box>, count: i64) {
+    var i: i64 = 0
+    while (i < count) {
+        var got = false
+        sync (writes box) {
+            if (box.msg != null) {
+                box.sum += box.msg.n + box.msg.text.length() as i64 + box.msg.data.length() as i64
+                box.msg = null                                     // the last handle: freed here, not where it was made
+                got = true
+            }
+        }
+        if (got) { i += 1 } else { giveUp() }
+    }
+}
+fn round(box: Ref<Box>, count: i64) {
+    startThread(fn() { produce(box, count) })
+    startThread(fn() { consume(box, count) })
+    joinAll()
+}
+fn main() {
+    let box = new Box { msg: null, sum: 0 }
+    round(box, 100000)
+    let warm = rssKb()
+    round(box, 300000)                                             // two long-lived threads
+    println(rssKb() - warm < 12000)
+    let settled = rssKb()
+    var i = 0
+    while (i < 200) { round(box, 500) ; i += 1 }                   // and many short-lived ones
+    println(rssKb() - settled < 12000)
+    sync (reads box) { println(box.sum) }
+}
