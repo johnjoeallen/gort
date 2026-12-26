@@ -650,6 +650,17 @@ static inline void gort_free(void *p) { GORT_SEC_COUNT(p, -1); if (!gort_is_sec(
 #define GORT_POISON(p, n) ((void)0)
 #define GORT_UNPOISON(p, n) ((void)0)
 #endif
+#ifdef GORT_LIBC_ALLOC   /* a measurement switch (bench/alloc): every object, String, array run and array header is its own malloc and free */
+static inline void *gort_anew(gort_arena *a, size_t n, size_t size) {
+    gort_ctl *h = (gort_ctl *)malloc(sizeof(gort_ctl) + size);
+    if (!h) gort_trap("out of memory");
+    h->strong = 1; h->weak = 0; h->lock = 0;
+    gort_tlc_add(1);
+    return h;
+}
+static inline void gort_afree(gort_arena *a, void *h, void *body, size_t size) { free(h); gort_tlc_add(-1); }
+static inline void *gort_abody(void *h, size_t off, size_t size) { return (gort_ctl *)h + 1; }
+#else
 static inline void *gort_anew(gort_arena *a, size_t n, size_t size) {
     gort_ctl *h;
     if (GORT_IN_SEC) h = gort_sec_entry(a, GORT_CHDR, n, size);
@@ -679,6 +690,7 @@ static inline void *gort_abody(void *h, size_t off, size_t size) {
     uintptr_t x = (uintptr_t)h, base = x & ~(uintptr_t)(GORT_CHUNK - 1);
     return (char *)base + off + ((x - base - GORT_CHDR) / sizeof(gort_ctl)) * size;
 }
+#endif
 /* counts on an arena handle (the handle is the count entry) */
 static inline void *gort_cretain(void *h) { if (h) __atomic_fetch_add(&((gort_ctl *)h)->strong, 1, __ATOMIC_RELAXED); return h; }
 static inline bool gort_crelease_last(void *h) { return __atomic_sub_fetch(&((gort_ctl *)h)->strong, 1, __ATOMIC_ACQ_REL) == 0; }
@@ -723,6 +735,9 @@ static inline int gort_pc_class(size_t n) {
     return 64 - __builtin_clzll((unsigned long long)(n - 1)) - 5;
 }
 static void *gort_pool_alloc(size_t n) {       /* n > 0; the block is not zeroed */
+#ifdef GORT_LIBC_ALLOC
+    { void *m = malloc(n); if (!m) gort_trap("out of memory"); return m; }
+#endif
     if (GORT_IN_SEC) return gort_sec_pool_alloc(n);
     int c = gort_pc_class(n);
     if (c < 0) {
@@ -758,6 +773,9 @@ static void *gort_pool_alloc(size_t n) {       /* n > 0; the block is not zeroed
     return p;
 }
 static inline void gort_pool_free(void *p, size_t n) {   /* n is the size it was allocated with */
+#ifdef GORT_LIBC_ALLOC
+    free(p); return;
+#endif
     if (!p) return;
     if (gort_is_sec(p)) { gort_sec_pool_free(p, n); return; }
     int c = gort_pc_class(n);
@@ -974,6 +992,9 @@ static __thread char *gort_as_cur, *gort_as_end;
 static __thread void *gort_as_free;
 static gort_arr *gort_arr_alloc(void) {
     char *s;
+#ifdef GORT_LIBC_ALLOC
+    s = (char *)calloc(1, GORT_ASLOT); if (!s) gort_trap("out of memory"); return (gort_arr *)(s + sizeof(gort_ctl));
+#endif
     #ifdef GORT_SECURED
     if (GORT_IN_SEC) {
         s = (char *)gort_sec_cur->as_free;
@@ -996,6 +1017,9 @@ static gort_arr *gort_arr_alloc(void) {
 }
 static inline void gort_arr_slot_free(gort_arr *a) {
     char *s = (char *)GORT_CTL(a);
+#ifdef GORT_LIBC_ALLOC
+    free(s); return;
+#endif
 #ifdef GORT_SECURED
     if (gort_is_sec(s)) {
         gort_sec *o = gort_sec_owner[gort_sec_unit_of(s)];
