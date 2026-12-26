@@ -73,8 +73,14 @@ static inline size_t gort_chk(size_t i, size_t len) {
  * its units at once; a `secured` arena (`wipe`) also zeroes them then (not on each free). A `stack` arena only bumps: a drop gives nothing back and
  * Strings are not even counted; memory comes back at the end, or when a loop is rewound. A `heap` or `stack` arena inside a
  * `secured` one is wiped too. Compiled only for programs that have such a block (-D from the generated code); otherwise constants. */
-/* one per object type and thread (see gort_anew); `slot` is where a private arena last kept this type, checked before it is believed */
-typedef struct { gort_ctl *cur, *end, *freeh; uint32_t slot; } gort_arena;
+/* Free lists (see gort_cache_put below) and the record of one object type on one thread (see gort_anew). `shared` and `batch` are set by its
+ * initialiser; `slot` is where a private arena last kept this type, checked before it is believed. */
+typedef struct { void *head, *full; int n, limit; } gort_cache;    /* this thread's: the list in use, a spare full batch; `limit` is 0 until the thread has enrolled */
+typedef struct { void *batches; } gort_shared;
+typedef struct gort_arena {
+    gort_cache c; gort_ctl *cur, *end; gort_shared *shared; int batch; bool listed; struct gort_arena *next;
+    uint32_t slot;
+} gort_arena;
 #ifdef GORT_SECURED
 #include <sys/mman.h>
 #if defined(__SANITIZE_ADDRESS__)
@@ -638,7 +644,8 @@ static inline void gort_free(void *p) { GORT_SEC_COUNT(p, -1); if (!gort_is_sec(
  * A HANDLE IS THE ADDRESS OF THE OBJECT'S COUNT ENTRY. The body is found from it by arithmetic alone (gort_abody: mask to the chunk, take the
  * entry's index, scale by the body size: no memory read), so counts and bodies are separate arrays, a field access touches only the body's cache
  * line and retain/release only the count's, and n adjacent bodies are a C array. Free slots are linked through their count entries. Allocation
- * is thread-local (no lock): a slot freed by another thread joins that thread's free list. Chunks are never returned to the system.
+ * is thread-local (no lock): a thread keeps a bounded list of free slots per type, and the surplus moves to a list all threads share (see
+ * gort_cache), so a slot freed on another thread finds its way back. Chunks are never returned to the system.
  * `extern` structs keep the old layout (the handle is the body, the count sits just before it) because C reads their bodies directly. */
 #define GORT_CHUNK 65536u
 #define GORT_CHDR 64u
@@ -650,6 +657,69 @@ static inline void gort_free(void *p) { GORT_SEC_COUNT(p, -1); if (!gort_is_sec(
 #define GORT_POISON(p, n) ((void)0)
 #define GORT_UNPOISON(p, n) ((void)0)
 #endif
+/* ---- free lists ----------------------------------------------------------------------------------------------------------------------------
+ * The thread that drops the last handle is often not the one that allocated: a handle passed to another worker, or a value in a shared object that
+ * another worker overwrites. A freed piece goes on the freeing thread's list, and one that only frees would keep every piece while the allocating
+ * thread took new memory for ever. So a thread holds at most two batches of each kind (about 64 KB each); a third goes to a list that every thread
+ * takes from before carving more. A free or an allocation takes no lock: a whole batch moves at a time.
+ * A free piece holds the link to the next one in its first word; the first piece of a shared batch links to the next batch in its second. */
+static pthread_mutex_t gort_shared_mu = PTHREAD_MUTEX_INITIALIZER;
+static void gort_shared_put(gort_shared *sh, void *batch) {
+    pthread_mutex_lock(&gort_shared_mu);
+    ((void **)batch)[1] = sh->batches;
+    __atomic_store_n(&sh->batches, batch, __ATOMIC_RELAXED);
+    pthread_mutex_unlock(&gort_shared_mu);
+}
+static void gort_thread_enroll(void);                               /* runs gort_thread_exit when this thread ends */
+static void gort_arena_list(gort_arena *a);
+/* the first free of a kind on this thread, or a full list */
+static __attribute__((noinline)) void gort_cache_slow(gort_cache *c, gort_shared *sh, int batch, gort_arena *a) {
+    if (!c->limit) {                                                /* a thread may only ever free */
+        c->limit = batch;
+        if (a) gort_arena_list(a); else gort_thread_enroll();
+        if (c->n < batch) return;
+    }
+    if (c->full) gort_shared_put(sh, c->full);
+    c->full = c->head; c->head = NULL; c->n = 0;
+}
+/* One comparison, and the rest a tail call: this is inlined into the recursive release of a list, where a larger frame limits its length. */
+static inline void gort_cache_put(gort_cache *c, gort_shared *sh, int batch, gort_arena *a, void *p) {
+    *(void **)p = c->head; c->head = p;
+    if (__builtin_expect(++c->n >= c->limit, 0)) gort_cache_slow(c, sh, batch, a);
+}
+/* the list in use is empty: the spare, or a shared batch, or NULL. A batch from a thread that exited may be short; `n` is then high, which only
+ * makes the next spill early. */
+static __attribute__((noinline)) void *gort_cache_refill(gort_cache *c, gort_shared *sh, int batch) {
+    void *p = c->full;
+    if (p) c->full = NULL;
+    else if (__atomic_load_n(&sh->batches, __ATOMIC_RELAXED)) {
+        pthread_mutex_lock(&gort_shared_mu);
+        p = sh->batches;
+        if (p) __atomic_store_n(&sh->batches, ((void **)p)[1], __ATOMIC_RELAXED);
+        pthread_mutex_unlock(&gort_shared_mu);
+    }
+    if (p) { c->head = *(void **)p; c->n = batch; }
+    return p;
+}
+static inline void *gort_cache_get(gort_cache *c, gort_shared *sh, int batch) {
+    void *p = c->head;
+    if (__builtin_expect(p != NULL, 1)) { c->head = *(void **)p; c->n--; return p; }
+    return gort_cache_refill(c, sh, batch);
+}
+/* a thread that exits gives everything it holds to the others */
+static void gort_cache_flush(gort_cache *c, gort_shared *sh) {
+    if (c->full) gort_shared_put(sh, c->full);
+    if (c->head) gort_shared_put(sh, c->head);
+    c->full = c->head = NULL; c->n = c->limit = 0;
+}
+static __thread int gort_enrolled;
+
+static __thread gort_arena *gort_arenas;                            /* those this thread has used, for its exit */
+static void gort_arena_list(gort_arena *a) {
+    if (a->listed) return;
+    a->listed = true; a->next = gort_arenas; gort_arenas = a;
+    gort_thread_enroll();
+}
 #ifdef GORT_LIBC_ALLOC   /* a measurement switch (bench/alloc): every object, String, array run and array header is its own malloc and free */
 static inline void *gort_anew(gort_arena *a, size_t n, size_t size) {
     gort_ctl *h = (gort_ctl *)malloc(sizeof(gort_ctl) + size);
@@ -664,9 +734,9 @@ static inline void *gort_abody(void *h, size_t off, size_t size) { return (gort_
 static inline void *gort_anew(gort_arena *a, size_t n, size_t size) {
     gort_ctl *h;
     if (GORT_IN_SEC) h = gort_sec_entry(a, GORT_CHDR, n, size);
-    else if (a->freeh) { h = a->freeh; a->freeh = (gort_ctl *)h->strong; }
-    else {
+    else if (!(h = (gort_ctl *)gort_cache_get(&a->c, a->shared, a->batch))) {
         if (a->cur == a->end) {
+            gort_arena_list(a);
             char *c = (char *)aligned_alloc(GORT_CHUNK, GORT_CHUNK);
             if (!c) gort_trap("out of memory");
             a->cur = (gort_ctl *)(c + GORT_CHDR); a->end = a->cur + n;
@@ -681,10 +751,10 @@ static inline void *gort_anew(gort_arena *a, size_t n, size_t size) {
 static inline void gort_afree(gort_arena *a, void *h, void *body, size_t size) {
     gort_ctl *c = (gort_ctl *)h;
     GORT_SEC_COUNT(c, -1);
-    if (gort_is_sec(c)) gort_sec_efree(a, c, body, size);
-    else { c->strong = (size_t)a->freeh; a->freeh = c; }
     GORT_POISON(body, size);
     gort_tlc_add(-1);
+    if (gort_is_sec(c)) { gort_sec_efree(a, c, body, size); return; }
+    gort_cache_put(&a->c, a->shared, a->batch, a, c);
 }
 static inline void *gort_abody(void *h, size_t off, size_t size) {
     uintptr_t x = (uintptr_t)h, base = x & ~(uintptr_t)(GORT_CHUNK - 1);
@@ -708,27 +778,10 @@ static inline bool gort_crelease_last_p(void *h) { return --((gort_ctl *)h)->str
  * The caller says how big the block was when it frees it, so a block carries no header: a string knows its length, an array its `cap * esize`.
  * A block freed on another thread joins that thread's list. Anything over 16 KB is a plain malloc. */
 #define GORT_PC_N 10
-static __thread void *gort_pc_free[GORT_PC_N];
+#define GORT_PC_BATCH(c) (65536 >> ((c) + 5))
+static __thread gort_cache gort_pc_free[GORT_PC_N];
 static __thread char *gort_pc_cur[GORT_PC_N], *gort_pc_end[GORT_PC_N];
-/* A thread that exits hands its free blocks, and the unused rest of its chunks, to a shared list that any thread takes from when its own is empty, so
- * thread churn neither loses the memory nor leaves it unreachable (which a leak checker reports). */
-static pthread_key_t gort_pc_key;
-static pthread_once_t gort_pc_once = PTHREAD_ONCE_INIT;
-static pthread_mutex_t gort_pc_mu = PTHREAD_MUTEX_INITIALIZER;
-static void *gort_pc_shared[GORT_PC_N];
-static __thread int gort_pc_reg;
-static void gort_pc_thread_exit(void *unused) {
-    (void)unused;
-    pthread_mutex_lock(&gort_pc_mu);
-    for (int c = 0; c < GORT_PC_N; c++) {
-        size_t sz = (size_t)32 << c;
-        for (char *p = gort_pc_cur[c]; p && p + sz <= gort_pc_end[c]; p += sz) { *(void **)p = gort_pc_shared[c]; gort_pc_shared[c] = p; }
-        gort_pc_cur[c] = gort_pc_end[c] = NULL;
-        while (gort_pc_free[c]) { void *b = gort_pc_free[c]; gort_pc_free[c] = *(void **)b; GORT_UNPOISON(b, sz); *(void **)b = gort_pc_shared[c]; gort_pc_shared[c] = b; }
-    }
-    pthread_mutex_unlock(&gort_pc_mu);
-}
-static void gort_pc_init(void) { pthread_key_create(&gort_pc_key, gort_pc_thread_exit); }
+static gort_shared gort_pc_shared[GORT_PC_N];
 static inline int gort_pc_class(size_t n) {
     if (n <= 32) return 0;
     if (n > ((size_t)32 << (GORT_PC_N - 1))) return -1;
@@ -745,25 +798,10 @@ static void *gort_pool_alloc(size_t n) {       /* n > 0; the block is not zeroed
         if (!p) gort_trap("out of memory");
         return p;
     }
-    void *p = gort_pc_free[c];
     size_t sz = (size_t)32 << c;
-    if (p) {
-        gort_pc_free[c] = *(void **)p;
-        GORT_UNPOISON(p, sz);
-        return p;
-    }
-    if (!gort_pc_reg) {
-        pthread_once(&gort_pc_once, gort_pc_init);
-        pthread_setspecific(gort_pc_key, (void *)1);
-        gort_pc_reg = 1;
-    }
-    if (gort_pc_shared[c]) {
-        pthread_mutex_lock(&gort_pc_mu);
-        p = gort_pc_shared[c];
-        if (p) gort_pc_shared[c] = *(void **)p;
-        pthread_mutex_unlock(&gort_pc_mu);
-        if (p) return p;
-    }
+    void *p = gort_cache_get(&gort_pc_free[c], &gort_pc_shared[c], GORT_PC_BATCH(c));
+    if (p) { GORT_UNPOISON(p, sz); return p; }
+    if (!gort_enrolled) gort_thread_enroll();
     if (gort_pc_cur[c] + sz > gort_pc_end[c]) {
         char *ch = (char *)malloc(65536);
         if (!ch) gort_trap("out of memory");
@@ -780,8 +818,8 @@ static inline void gort_pool_free(void *p, size_t n) {   /* n is the size it was
     if (gort_is_sec(p)) { gort_sec_pool_free(p, n); return; }
     int c = gort_pc_class(n);
     if (c < 0) { free(p); return; }
-    *(void **)p = gort_pc_free[c]; gort_pc_free[c] = p;
-    GORT_POISON((char *)p + sizeof(void *), ((size_t)32 << c) - sizeof(void *));
+    GORT_POISON((char *)p + 2 * sizeof(void *), ((size_t)32 << c) - 2 * sizeof(void *));
+    gort_cache_put(&gort_pc_free[c], &gort_pc_shared[c], GORT_PC_BATCH(c), NULL, p);
 }
 
 typedef struct gort_str { size_t strong; size_t len; const uint8_t *data; bool perm; } gort_str;
@@ -986,16 +1024,18 @@ typedef struct gort_arr { size_t strong; size_t len; size_t cap; void *data; str
 /* An array header sits after a gort_ctl, so the object lock (`sync (reads xs)`) works on it like on a struct. A view locks its root. */
 /* Array headers (and the headers of every slice `a[i..j]`) are fixed-size: `[gort_ctl | gort_arr]` slots from a thread-local free list, carved from
  * 64 KB chunks that are never returned. The slot keeps the old layout (the pointer is the header, the count entry sits just before it). A slot freed by
- * another thread joins that thread's list. The element run stays a separate `malloc` (its size varies). */
+ * another thread comes back through the shared list (see gort_cache). The element run is separate (its size varies). */
 #define GORT_ASLOT (sizeof(gort_ctl) + sizeof(gort_arr))
 static __thread char *gort_as_cur, *gort_as_end;
-static __thread void *gort_as_free;
+#define GORT_AS_BATCH ((int)(65536 / GORT_ASLOT))
+static __thread gort_cache gort_as_free;
+static gort_shared gort_as_shared;
 static gort_arr *gort_arr_alloc(void) {
     char *s;
 #ifdef GORT_LIBC_ALLOC
     s = (char *)calloc(1, GORT_ASLOT); if (!s) gort_trap("out of memory"); return (gort_arr *)(s + sizeof(gort_ctl));
 #endif
-    #ifdef GORT_SECURED
+#ifdef GORT_SECURED
     if (GORT_IN_SEC) {
         s = (char *)gort_sec_cur->as_free;
         if (s) { GORT_SEC_UNPOISON(s, GORT_ASLOT); gort_sec_cur->as_free = *(void **)s; memset(s, 0, GORT_ASLOT); }
@@ -1003,8 +1043,10 @@ static gort_arr *gort_arr_alloc(void) {
         return (gort_arr *)(s + sizeof(gort_ctl));
     }
 #endif
-    if (gort_as_free) { s = (char *)gort_as_free; GORT_UNPOISON(s, GORT_ASLOT); gort_as_free = *(void **)s; }
+    s = (char *)gort_cache_get(&gort_as_free, &gort_as_shared, GORT_AS_BATCH);
+    if (s) GORT_UNPOISON(s, GORT_ASLOT);
     else {
+        if (!gort_enrolled) gort_thread_enroll();
         if (gort_as_cur + GORT_ASLOT > gort_as_end) {
             gort_as_cur = (char *)malloc(65536);
             if (!gort_as_cur) gort_trap("out of memory");
@@ -1030,8 +1072,35 @@ static inline void gort_arr_slot_free(gort_arr *a) {
         return;
     }
 #endif
-    *(void **)s = gort_as_free; gort_as_free = s;
-    GORT_POISON(s + sizeof(void *), GORT_ASLOT - sizeof(void *));
+    GORT_POISON(s + 2 * sizeof(void *), GORT_ASLOT - 2 * sizeof(void *));
+    gort_cache_put(&gort_as_free, &gort_as_shared, GORT_AS_BATCH, NULL, s);
+}
+static void gort_thread_exit(void *unused) {
+    (void)unused;
+    for (int c = 0; c < GORT_PC_N; c++) {                            /* with the unused rest of its chunks */
+        size_t sz = (size_t)32 << c;
+        for (char *p = gort_pc_cur[c]; p && p + sz <= gort_pc_end[c]; p += sz) gort_cache_put(&gort_pc_free[c], &gort_pc_shared[c], GORT_PC_BATCH(c), NULL, p);
+        gort_pc_cur[c] = gort_pc_end[c] = NULL;
+        gort_cache_flush(&gort_pc_free[c], &gort_pc_shared[c]);
+    }
+    for (; gort_as_cur && gort_as_cur + GORT_ASLOT <= gort_as_end; gort_as_cur += GORT_ASLOT) gort_cache_put(&gort_as_free, &gort_as_shared, GORT_AS_BATCH, NULL, gort_as_cur);
+    gort_cache_flush(&gort_as_free, &gort_as_shared);
+    for (gort_arena *a = gort_arenas; a; a = a->next) {
+        while (a->cur != a->end) gort_cache_put(&a->c, a->shared, a->batch, a, a->cur++);
+        gort_cache_flush(&a->c, a->shared);
+        a->listed = false;
+    }
+    gort_arenas = NULL;
+    gort_enrolled = 0;
+}
+static pthread_key_t gort_thread_key;
+static pthread_once_t gort_thread_once = PTHREAD_ONCE_INIT;
+static void gort_thread_key_init(void) { pthread_key_create(&gort_thread_key, gort_thread_exit); }
+static void gort_thread_enroll(void) {
+    if (gort_enrolled) return;
+    pthread_once(&gort_thread_once, gort_thread_key_init);
+    pthread_setspecific(gort_thread_key, (void *)1);
+    gort_enrolled = 1;
 }
 static inline void *gort_arr_lockobj(gort_arr *a) { return GORT_CTL(a->parent ? (void *)a->parent : (void *)a); }   /* the lock functions take the count entry */
 static gort_arr *gort_arr_new(size_t esize, size_t len) {

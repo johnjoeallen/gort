@@ -271,7 +271,8 @@ impl<'a> Gen<'a> {
             out.push_str(&format!(
                 "_Static_assert(_Alignof(G_{n}) <= 16, \"an arena body is at most 16-byte aligned\");\n\
 #define G_{n}_N ((GORT_CHUNK - GORT_CHDR) / (sizeof(gort_ctl) + sizeof(G_{n})))\n\
-static __thread gort_arena G_{n}_ar;\n\
+static gort_shared G_{n}_sh;\n\
+static __thread gort_arena G_{n}_ar = {{ .shared = &G_{n}_sh, .batch = G_{n}_N }};\n\
 static inline G_{n} *G_{n}_body(G_{n}_h *h) {{ return (G_{n} *)gort_abody((void *)h, GORT_CHDR + G_{n}_N * sizeof(gort_ctl), sizeof(G_{n})); }}\n\
 static inline G_{n}_h *G_{n}_new(void) {{ G_{n}_h *h = (G_{n}_h *)gort_anew(&G_{n}_ar, G_{n}_N, sizeof(G_{n})); GORT_UNPOISON(G_{n}_body(h), sizeof(G_{n})); memset(G_{n}_body(h), 0, sizeof(G_{n})); return h; }}\n\
 static inline void G_{n}_free(G_{n}_h *h) {{ gort_afree(&G_{n}_ar, (void *)h, (void *)G_{n}_body(h), sizeof(G_{n})); }}\n",
