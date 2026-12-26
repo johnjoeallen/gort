@@ -1,0 +1,84 @@
+package t
+// D21: `stack { }` is a private arena that only takes back its newest allocation. Memory dropped out of order stays until the block ends, and
+// reuse after taking the newest back must be sound (this runs under ASan). Objects that hold a `ref` to something with a cleanup() keep their
+// drops, wherever they were made.
+struct Node { name: String, next: ref Node? }
+struct Guard {
+    who: String
+    fn cleanup() { println("cleanup " + who) }
+}
+struct Wrap { g: ref Guard }
+
+fn label(n: i64): String { return "node-" + str(n) }
+fn churn(n: i64): i64 {
+    var sum: i64 = 0
+    var i: i64 = 0
+    while (i < n) {
+        ref Node p = new Node { name: label(i), next: null }       // newest first: a typed slot, a string, an array and its data
+        let s = p.name + "!"
+        var xs = Array<u8>()
+        xs.append(1 as u8)
+        var j = 0
+        while (j < 40) { xs.append(2 as u8) ; j += 1 }             // growth leaves the old runs behind
+        let v = xs[0..3]
+        sum += s.length() as i64 + v.length() as i64
+        i += 1
+    }
+    return sum
+}
+fn whole(): i64 {
+    var n: i64 = 0
+    stack { n = churn(2000) }
+    return n
+}
+fn large(): i64 {
+    var n: i64 = 0
+    stack {
+        var big = Array<u8>()
+        var i = 0
+        while (i < 300000) { big.append(3 as u8) ; i += 1 }
+        n = big.length() as i64
+    }
+    return n
+}
+fn wrapped(name: String): ref Wrap {
+    ref Guard g = new Guard { who: name }
+    return new Wrap { g: g }
+}
+// the object with the cleanup() is made by a callee and held only through another object
+fn inWrapper() {
+    stack {
+        ref Wrap w = wrapped("in stack")
+        println("body")
+    }
+    heap {
+        ref Wrap w = wrapped("in heap")
+        println("body")
+    }
+    secured {
+        ref Wrap w = wrapped("in secured")
+        println("body")
+    }
+}
+fn nested(): i64 {
+    var n: i64 = 0
+    stack {
+        var kept = label(1)
+        heap {
+            let t = label(22)
+            kept = reveal(t)
+        }
+        secured { stack { n += churn(3) } }
+        n += kept.length() as i64
+    }
+    return n
+}
+fn main() {
+    println(whole())
+    println(large())
+    inWrapper()
+    println(nested())
+    var stack = Array<i64>()                                       // only a keyword before `{`
+    stack.append(4)
+    println(stack[0])
+}

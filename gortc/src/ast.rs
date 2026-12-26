@@ -103,6 +103,26 @@ pub struct Stmt {
     pub col: u32,
 }
 
+/// Which block a private arena belongs to (D21).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ArenaKind {
+    /// wiped when the block is left
+    Secured,
+    Heap,
+    /// bump allocation: only the newest allocation can be taken back before the block ends
+    Stack,
+}
+
+impl ArenaKind {
+    pub fn kw(self) -> &'static str {
+        match self {
+            ArenaKind::Secured => "secured",
+            ArenaKind::Heap => "heap",
+            ArenaKind::Stack => "stack",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum StmtKind {
     Let { name: String, mutable: bool, ty: Option<TypeExpr>, init: Expr },
@@ -126,9 +146,9 @@ pub enum StmtKind {
     Scope(Block),
     /// `region { }`: `new` of a region struct inside allocates in a fresh region that lives until the block is left and every hold on it is released (D20)
     Region(Block),
-    /// `secured { }` (true) and `heap { }` (false): everything allocated inside comes from a private arena given back when the block is
-    /// left, and wiped first for `secured` (D21)
-    Secured(Block, bool),
+    /// `secured { }`, `heap { }` and `stack { }`: everything allocated inside comes from a private arena given back when the block is
+    /// left (D21)
+    Secured(Block, ArenaKind),
     Switch { subject: Expr, arms: Vec<Arm> },
     Throw(Expr),
     Try { body: Block, catches: Vec<Catch> },

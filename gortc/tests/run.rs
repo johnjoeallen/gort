@@ -208,4 +208,11 @@ fn arena_blocks_without_teardown() {
     for f in ["holdsOuter", "callsOuter", "cleanups", "regions"] {
         assert!(!body(f).contains("gort_sec_leave_bulk("), "`{}` must keep its drops", f);
     }
+    // a cleanup() behind another object, made by a callee (tests/ok/stack.gort)
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ok/stack.gort");
+    let r = Command::new(gortc()).arg("emit").arg(&p).output().unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let c = String::from_utf8_lossy(&r.stdout);
+    let at = c.match_indices(" g_inWrapper(").map(|(i, _)| i).find(|&i| c[i..].lines().next().unwrap().ends_with('{')).expect("no g_inWrapper");
+    assert!(!c[at..].split("\n}\n").next().unwrap().contains("gort_sec_leave_bulk("), "`inWrapper` must keep its drops");
 }

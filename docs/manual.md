@@ -240,11 +240,13 @@ The compiler warns when a `String` or array made inside the block leaves this wa
 
 An exception that may leave a block can have fields of plain values, `String`, arrays of plain values and optionals of these, and no `cleanup()`. Any other must be caught inside.
 
-Limits: the stack and registers are not scrubbed; a secret already held in an outside `String` is not erased (read it inside the block); kernel and C library buffers and swap are out of reach; and code can copy a secret out one scalar at a time. **A C function that keeps a `String` or array it was lent is not detected, and is left pointing at wiped memory.** Memory dropped inside the block is used again inside it, and is wiped as it is dropped. The full rules are in [D21](architecture/open-decisions.md#d21-secured-blocks-confined-allocation-wiped-on-exit).
+Limits: the stack and registers are not scrubbed; a secret already held in an outside `String` is not erased (read it inside the block); kernel and C library buffers and swap are out of reach; and code can copy a secret out one scalar at a time. **A C function that keeps a `String` or array it was lent is not detected, and is left pointing at wiped memory.** Memory dropped inside the block is used again inside it. It is not wiped as it is dropped: the wipe happens when the block is left (only a piece over 64 KB, which is given back early, is wiped then). The full rules are in [D21](architecture/open-decisions.md#d21-secured-blocks-confined-allocation-wiped-on-exit).
 
 ### Heap blocks
 
 `heap { }` is a `secured` block without the wipe: everything allocated while it runs comes from a private heap that is given back as a whole when the block is left. The same rules apply (nothing made inside may be kept outside, data leaves through `reveal`, no calls through function values). Do not expect it to be faster than ordinary allocation for small pieces of work; it can help where a block builds a large structure and throws all of it away. A `heap` block inside a `secured` one is wiped.
+
+`stack { }` is the experimental variant with stack-style allocation: dropped memory is taken back only if it was the newest allocation, and the rest waits for the end of the block. A loop that makes temporary strings in it can grow without bound, and it has not measured faster than `heap { }`.
 
 ## 9. Keeping this page current
 

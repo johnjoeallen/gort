@@ -1,0 +1,8 @@
+// error: a stack block cannot keep anything outside it
+package t
+struct Box { name: String }
+fn main() {
+    var out = ""
+    stack { out = "n" + str(1) }
+    println(out)
+}

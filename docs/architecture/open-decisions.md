@@ -427,17 +427,21 @@ secured {
 
 **Found on the way.** D20's current region was per OS thread, so a `region` block that parked could allocate into another vthread's region and trap. The scheduler now saves and restores it for each vthread (`tests/ok/region_park.gort`). A secured arena needs the same treatment.
 
-### Heap in heap: a full allocator per block, and `heap { }`
+### Heap in heap: a full allocator per block, `heap { }` and `stack { }`
 
-*Status: built on the `heap-in-heap` branch (`gort_rt0.h`, `src/secure.rs`, `tests/ok/heap.gort`, `arena_reuse.gort`, `heap_in_secured_wipe.gort`). This replaces "nothing is reused inside a block" above.*
+*Status: built on the `heap-in-heap` branch (`gort_rt0.h`, `src/secure.rs`, `tests/ok/heap.gort`, `arena_reuse.gort`, `stack.gort`, `heap_in_secured_wipe.gort`). This replaces "nothing is reused inside a block" above.*
 
 **Idea.** The private arena is a heap of its own inside the process heap: it has its own free lists, and leaving the block discards the whole heap in one operation instead of dismantling it object by object. Without the wipe, the same heap is useful on its own.
 
-**Reuse.** Each arena has free lists for the size classes (32 B to 64 KB), array headers and each object type. Anything larger takes 64 KB units of its own and gives them back when dropped, as does a region's chunk. Only the arena of the running block reuses memory; a drop that reaches an enclosing block's arena waits for that block to end. A `secured` arena zeroes a piece as soon as it is freed, so dropped secrets no longer wait for the closing brace.
+**Reuse.** Each arena has free lists for the size classes (32 B to 64 KB), array headers and each object type. Anything larger takes 64 KB units of its own and gives them back when dropped, as does a region's chunk. Only the arena of the running block reuses memory; a drop that reaches an enclosing block's arena waits for that block to end. A `secured` arena does not zero on each drop: it zeroes everything once, when the block is left, so a dropped secret stays in the arena until then (unless its memory is reused). The one exception is a large piece given back to the unit pool mid-block, which is zeroed as it goes, because the end of the block no longer reaches it.
 
 **No teardown.** A block is *self-contained* when everything it can hold a handle to was made in its own arena (or is a literal) and dropping it does nothing but drop. Its locals are then not released when it is left. This is decided per block at compile time, not per object, because the escape analysis does not follow `String`s. A block is **not** self-contained if it, or a function it calls, mentions a handle from before the block or in a global, uses `reveal` to copy out of this block, makes a type with a `cleanup()` or a region, calls a function value, or calls C that returns a handle other than an array. Blocks that are not keep their drops, which is always correct. The leak check counts live objects per arena and subtracts them at a skipped teardown.
 
 **`heap { }`.** The same confinement rules and the same arena, with no wipe and no `mlock`. Each thread keeps up to 64 units for its next block, so entering one takes no lock. A `heap` block inside a `secured` one, lexically or through a call, is wiped. `reveal(x)` now copies one arena out (to the enclosing block, or the ordinary heap when there is none), so an inner block cannot put data straight into unwiped memory past an outer `secured` one. There is no leak warning for exceptions leaving a `heap` block.
+
+**`stack { }`.** An experiment in stack-style allocation: the same rules and arena as `heap`, but no free lists. Allocation bumps a pointer (or a type's chunk), and a drop takes memory back only if it is the newest allocation there; anything else stays until the block is left. Counts, releases and `cleanup()` work as everywhere else, because called functions are compiled once.
+
+**Cleanups.** An object with a `cleanup()` keeps the block's drops, and so does anything that holds it, however indirectly: the rule is applied where the object with the `cleanup()` is *made*, in the block or in a function it calls (`tests/ok/stack.gort`).
 
 **Measured** (one machine, `cc` as gortc invokes it; small programs written for this, not the repo's benchmarks):
 
@@ -449,6 +453,18 @@ secured {
 | request-like `secured` block (12 structs, a few dozen strings) | 3.0 us | 1.6 us (mostly from not calling `mlock` again on a unit already locked) |
 | same request: ordinary heap against `heap { }` | 0.94 us | 1.05 us (**slower**) |
 | building and dropping a 20k-node list: ordinary heap against `heap { }` | 609 us | 590 us |
+
+After the per-drop zeroing was removed and `stack { }` added (a later run, so compare within this table):
+
+| Case | ordinary | `heap` | `stack` | `secured` |
+|---|---|---|---|---|
+| request-like block, per request | 0.97 us | 1.05 us | 1.09 us | 1.72 us |
+| 3 M temporary strings: peak memory | | 1.9 MB | 142 MB | 1.9 MB |
+| same: time | | 87 ms | 111 ms | 85 ms |
+
+With the wipe at block end switched off in the generated C, `secured` took 1.04 us, the same as `heap`. So the cost of `secured` here is the final wipe, which zeroes each 64 KB unit whole however little of it was used. Wiping only the used part is the next thing to try (not done).
+
+**Conclusion on `stack { }`.** Not faster than `heap { }`, and it grows without bound in loops: in `"item " + str(i)` the temporary is dropped while something newer exists, so it is never taken back. A drop still has to find the owning arena, which is the same work `heap` does. A real stack discipline would need the releases not to be emitted at all, meaning a second compiled copy of every function called from such a block.
 
 **Conclusion on `heap { }`.** It is not a speed feature as it stands. The ordinary allocator is already a set of thread-local free lists, so an inner heap has little to beat: it saves the final walk and pays for finding the owning arena on every free. It does not help `http-mid` either: a `heap` block around a request is rejected, because `dispatch` reaches the route handlers through function values and appends to the slot outside. Keep it only if the rules are relaxed (function types that declare themselves confinable) or for work that builds large short-lived structures; otherwise remove the keyword and keep the reuse and the skipped teardown for `secured`.
 

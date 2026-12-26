@@ -5,6 +5,7 @@
 //! their statement, parameters by the callee at function exit. Slice 0 copies on every pass and moves only out of a
 //! temporary; moving the last use of a local is a later optimisation.
 
+use crate::ast::ArenaKind;
 use crate::ast::{BinOp, UnOp};
 use crate::hir::*;
 
@@ -1309,7 +1310,7 @@ impl<'a> FnGen<'a> {
                 self.line("}");
                 self.dead = saved;
             }
-            TS::Secured(body, wipe) => {
+            TS::Secured(body, kind) => {
                 // leaving is a scope drop and the outermost one of the block, so every handle made inside is dropped before the wipe, on
                 // every way out. That includes an exception passing through, whose object is first copied out of the arena.
                 let saved = self.dead;
@@ -1317,7 +1318,11 @@ impl<'a> FnGen<'a> {
                 let b = self.tmp();
                 self.line("{");
                 self.ind += 1;
-                self.line(format!("gort_secblock {0}; gort_sec_enter(&{0}, {1});", b, wipe));
+                self.line(format!("gort_secblock {0}; gort_sec_enter(&{0}, {1});", b, match kind {
+                    ArenaKind::Secured => "GORT_ARENA_SECURED",
+                    ArenaKind::Heap => "GORT_ARENA_HEAP",
+                    ArenaKind::Stack => "GORT_ARENA_STACK",
+                }));
                 let closed = crate::secure::is_self_contained(self.prog, self.f, body, &self.importing);
                 let leave = if closed { "gort_sec_leave_bulk" } else { "gort_sec_leave" };
                 self.scopes.push(vec![format!("gort_sec_export(&{0}); {1}(&{0});", b, leave)]);

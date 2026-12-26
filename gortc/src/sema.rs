@@ -2032,16 +2032,16 @@ impl<'a> Sema<'a> {
                 let b = self.lower_block(cx, b);
                 mk(TS::Region(b))
             }
-            StmtKind::Secured(b, wipe) => {
+            StmtKind::Secured(b, kind) => {
                 // an exception goes through the edge of the block as through any other; `check_throw` needs to know where the edge is
                 let outer_base = cx.secured_base.replace(cx.catching.len());
                 self.secured_depth += 1;
-                let outer_kw = std::mem::replace(&mut self.arena_kw, if *wipe { "secured" } else { "heap" });
+                let outer_kw = std::mem::replace(&mut self.arena_kw, kind.kw());
                 let b = self.lower_block(cx, b);
                 self.arena_kw = outer_kw;
                 self.secured_depth -= 1;
                 cx.secured_base = outer_base;
-                mk(TS::Secured(b, *wipe))
+                mk(TS::Secured(b, *kind))
             }
             StmtKind::Sync { targets, body } => {
                 let mut vs: Vec<(bool, TExpr)> = Vec::new();

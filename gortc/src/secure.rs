@@ -11,6 +11,7 @@
 //! Callees are covered by a summary per function: which of its parameters and result end up in one graph, which of those graphs it stores
 //! handles into, and whether it does something that cannot be allowed at all.
 
+use crate::ast::ArenaKind;
 use crate::diag::Diag;
 use crate::hir::*;
 use crate::sema::{children, walk_stmts};
@@ -755,7 +756,7 @@ fn merge(all: Vec<Leak>) -> Vec<Leak> {
     out
 }
 
-fn warn_leaks(prog: &Program, blocks: &[(FnId, TBlock, u32, bool)]) -> Vec<Diag> {
+fn warn_leaks(prog: &Program, blocks: &[(FnId, TBlock, u32, ArenaKind)]) -> Vec<Diag> {
     let mut sums: Vec<Vec<Leak>> = vec![Vec::new(); prog.fns.len()];
     for _ in 0..4 * prog.fns.len() + 4 {
         let mut changed = false;
@@ -772,7 +773,7 @@ fn warn_leaks(prog: &Program, blocks: &[(FnId, TBlock, u32, bool)]) -> Vec<Diag>
     }
     let mut out: Vec<Diag> = Vec::new();
     // only a `secured` block wipes: what a `heap` block lets out is no secret
-    for (fid, body, _, _) in blocks.iter().filter(|b| b.3) {
+    for (fid, body, _, _) in blocks.iter().filter(|b| b.3 == ArenaKind::Secured) {
         let f = &prog.fns[*fid];
         let inside = declared_in(body);
         let origin = |v: Option<VarId>| Origin { fresh: v.is_some_and(|v| inside.contains(&v)), ..Origin::default() };
@@ -889,12 +890,12 @@ pub(crate) fn is_self_contained(prog: &Program, f: &FnInfo, body: &TBlock, fns: 
 
 /// The errors of the program's secured blocks, and the warnings.
 pub(crate) fn check(prog: &Program) -> (Vec<Diag>, Vec<Diag>) {
-    let mut blocks: Vec<(FnId, TBlock, u32, bool)> = Vec::new();
+    let mut blocks: Vec<(FnId, TBlock, u32, ArenaKind)> = Vec::new();
     for (fid, f) in prog.fns.iter().enumerate() {
         if let Some(b) = &f.body {
             walk_stmts(b, &mut |s| {
-                if let TS::Secured(inner, wipe) = &s.kind {
-                    blocks.push((fid, inner.clone(), s.line, *wipe));
+                if let TS::Secured(inner, kind) = &s.kind {
+                    blocks.push((fid, inner.clone(), s.line, *kind));
                 }
             });
         }
@@ -922,8 +923,8 @@ pub(crate) fn check(prog: &Program) -> (Vec<Diag>, Vec<Diag>) {
         }
     }
     let mut out = Vec::new();
-    for (fid, body, line, wipe) in blocks.iter().map(|(f, b, l, w)| (*f, b, *l, *w)) {
-        let kw = if wipe { "secured" } else { "heap" };
+    for (fid, body, line, kind) in blocks.iter().map(|(f, b, l, k)| (*f, b, *l, *k)) {
+        let kw = kind.kw();
         let f = &prog.fns[fid];
         let inside = declared_in(body);
         let is_inner = |v: VarId| inside.contains(&v);
