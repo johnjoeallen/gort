@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Gort's own allocator against glibc malloc/free: the same generated C, built as is and with -DGORT_LIBC_ALLOC.
+"""Gort's own allocator against malloc/free from glibc, jemalloc and mimalloc: the same generated C, built as is and with -DGORT_LIBC_ALLOC,
+the latter run with each library preloaded. JEMALLOC_SO and MIMALLOC_SO name the libraries if they are not where Debian puts them; one that is
+not found is left out.
 
     cargo build --release --manifest-path gortc/Cargo.toml
     python3 bench/alloc/run.py [runs]
@@ -15,6 +17,21 @@ spec.loader.exec_module(arena)
 
 # -fno-builtin: otherwise gcc may delete a malloc and free pair altogether, and the loop would measure nothing
 VARIANTS = {"gort": [], "malloc": ["-DGORT_LIBC_ALLOC", "-fno-builtin-malloc", "-fno-builtin-free", "-fno-builtin-calloc"]}
+ALLOCATORS = {"jemalloc": os.environ.get("JEMALLOC_SO", "/usr/lib/x86_64-linux-gnu/libjemalloc.so.2"),
+              "mimalloc": os.environ.get("MIMALLOC_SO", "/usr/lib/x86_64-linux-gnu/libmimalloc.so.3")}
+
+def columns():
+    """Name of each column, the build it runs, and its environment."""
+    cols = [("Gort", "gort", None), ("glibc", "malloc", None)]
+    for name, so in ALLOCATORS.items():
+        env = {**os.environ, "LD_PRELOAD": os.path.abspath(so)}
+        # the loader only warns about a preload it cannot use, so look for it in a process's own map
+        if os.path.exists(so) and name in subprocess.run(["cat", "/proc/self/maps"], capture_output=True, text=True, env=env).stdout:
+            cols.append((name, "malloc", env))
+        else:
+            print(f"{name} not found at {so}: left out", file=sys.stderr)
+    return cols
+
 THREADED = [
     ("each thread its own, 1 thread", ["own", "1"]), ("each thread its own, 8 threads", ["own", "8"]),
     ("one thread makes, another drops", ["handoff"]),
@@ -25,10 +42,10 @@ def cc(cfile, exe, opt, extra, links=()):
     subprocess.run(["cc", opt, "-std=gnu11", "-fwrapv", "-w", *extra, cfile, *links, os.path.join(ROOT, "gortc/rt/posix.c"),
                     "-ffunction-sections", "-Wl,--gc-sections", "-o", exe, "-lpthread"], check=True)
 
-def measure(cmd, runs, cpus):
+def measure(cmd, runs, cpus, env=None):
     times, peaks = [], []
     for _ in range(runs):
-        r = subprocess.run(cmd, capture_output=True, text=True, check=True, preexec_fn=lambda: os.sched_setaffinity(0, cpus))
+        r = subprocess.run(cmd, capture_output=True, text=True, check=True, env=env, preexec_fn=lambda: os.sched_setaffinity(0, cpus))
         us, kb = r.stdout.split()[:2]
         times.append(int(us)); peaks.append(int(kb))
     return statistics.median(times) / 1000, statistics.median(peaks) / 1024
@@ -59,26 +76,27 @@ def main():
         harness = os.path.join(tmp, "harness.c")
         open(harness, "w").write(c.replace("\nint main(void) {", "\nstatic int gort_program_main(void) {") + open(os.path.join(HERE, "harness.c")).read())
 
+        cols = columns()
         for opt in ["-O1", "-O2"]:
-            rows = []
-            for name, cfile in programs.items():
-                row = []
+            def built(cfile, prefix, links=()):
+                exes = {}
                 for v, extra in VARIANTS.items():
-                    exe = os.path.join(tmp, "x_" + v)
-                    cc(cfile, exe, opt, extra, [clock])
-                    row.append(measure([exe], runs, one))
-                rows.append((name, row))
-            exes = {}
-            for v, extra in VARIANTS.items():
-                exes[v] = os.path.join(tmp, "h_" + v)
-                cc(harness, exes[v], opt, extra)
+                    exes[v] = os.path.join(tmp, prefix + v)
+                    cc(cfile, exes[v], opt, extra, links)
+                return exes
+
+            def row(exes, args, cpus):
+                return [measure([exes[v], *args], runs, cpus, env) for _, v, env in cols]
+
+            rows = [(name, row(built(cfile, "x_", [clock]), [], one)) for name, cfile in programs.items()]
+            exes = built(harness, "h_")
             for name, args in THREADED:
-                cpus = one if args[0] == "churn" or args == ["own", "1"] else all_cpus
-                rows.append((name, [measure([exes[v], *args], runs, cpus) for v in VARIANTS]))
-            print(f"\n### `cc {opt}`, median of {runs}\n")
-            print("| Workload | Gort, ms | malloc, ms | Gort, MB | malloc, MB |\n|---|---|---|---|---|")
-            for name, ((gt, gm), (mt, mm)) in rows:
-                print(f"| {name} | {gt:.0f} | {mt:.0f} | {gm:.1f} | {mm:.1f} |")
+                rows.append((name, row(exes, args, one if args[0] == "churn" or args == ["own", "1"] else all_cpus)))
+            for title, i, fmt in [("Time, ms", 0, "{:.0f}"), ("Peak resident memory, MB", 1, "{:.1f}")]:
+                print(f"\n### {title} (`cc {opt}`, median of {runs})\n")
+                print("| Workload | " + " | ".join(n for n, _, _ in cols) + " |\n|---|" + "---|" * len(cols))
+                for name, r in rows:
+                    print(f"| {name} | " + " | ".join(fmt.format(c[i]) for c in r) + " |")
 
 if __name__ == "__main__":
     main()
