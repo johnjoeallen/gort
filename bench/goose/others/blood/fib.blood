@@ -1,0 +1,16 @@
+/// Naive recursive fibonacci, as in fib.gort. n comes from the command line so it cannot be folded.
+namespace bench.fib
+
+fn fib(n: i32) -> i32 {
+    if n < 2 { return n }
+    fib(n - 1) + fib(n - 2)
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let args = std.os.args()
+    let n = std.num.parse_u64(args[0])?.to_i64().to_u64()
+    let t = std.perf.now_ns()
+    let r = fib(n.to_u32().to_i32())
+    let ms = (std.perf.now_ns() - t) / 1000000
+    std.sys.Stdio.write_out(std.bytes.of_str("$r\nms $ms\n"))?
+}

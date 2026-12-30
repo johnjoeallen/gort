@@ -1,0 +1,140 @@
+go /health 250987.43
+go /kv/a 252866.45
+go loadgen 513362 93 521
+go rss 16124
+rust /health 244270.63
+rust /kv/a 245452.78
+rust loadgen 761144 82 141
+rust rss 4820
+blood /health 49254.65
+blood /kv/a 49209.56
+blood loadgen 1012067 59 140
+blood rss 2756
+java256m /health 220633.01
+java256m /kv/a 228822.13
+java256m loadgen 479641 129 191
+java256m rss 264752
+java512m /health 216853.88
+java512m /kv/a 227901.53
+java512m loadgen 477309 130 182
+java512m rss 431204
+java1g /health 220244.59
+java1g /kv/a 229238.45
+java1g loadgen 475002 131 154
+java1g rss 747612
+gort /health 235058.14
+gort /kv/a 237434.00
+gort loadgen 831328 75 95
+gort rss 3052
+rust /health 243803.93
+rust /kv/a 245588.41
+rust loadgen 756785 83 142
+rust rss 4924
+blood /health 49521.55
+blood /kv/a 49148.70
+blood loadgen 1014569 56 133
+blood rss 2936
+java256m /health 218327.42
+java256m /kv/a 229233.54
+java256m loadgen 470726 130 200
+java256m rss 267692
+java512m /health 219174.08
+java512m /kv/a 229111.17
+java512m loadgen 470907 131 197
+java512m rss 427040
+java1g /health 221861.82
+java1g /kv/a 231989.32
+java1g loadgen 474099 130 193
+java1g rss 743600
+gort /health 246384.51
+gort /kv/a 239980.99
+gort loadgen 832368 76 105
+gort rss 3132
+go /health 252792.94
+go /kv/a 253661.82
+go loadgen 516039 92 521
+go rss 17712
+blood /health 49865.33
+blood /kv/a 49938.11
+blood loadgen 1015082 56 133
+blood rss 2768
+java256m /health 219834.33
+java256m /kv/a 227603.10
+java256m loadgen 479598 128 191
+java256m rss 274268
+java512m /health 220163.77
+java512m /kv/a 232768.35
+java512m loadgen 475186 130 177
+java512m rss 421824
+java1g /health 219629.94
+java1g /kv/a 228282.88
+java1g loadgen 472442 130 194
+java1g rss 744848
+gort /health 247901.51
+gort /kv/a 245129.88
+gort loadgen 834508 71 112
+gort rss 3116
+go /health 250633.27
+go /kv/a 253474.29
+go loadgen 512516 93 522
+go rss 18016
+rust /health 241657.19
+rust /kv/a 246056.33
+rust loadgen 758012 83 141
+rust rss 4844
+java256m /health 221415.45
+java256m /kv/a 228593.55
+java256m loadgen 474900 129 196
+java256m rss 268788
+java512m /health 220414.33
+java512m /kv/a 232975.15
+java512m loadgen 479841 128 195
+java512m rss 421152
+java1g /health 216888.22
+java1g /kv/a 232697.40
+java1g loadgen 468623 131 196
+java1g rss 740112
+gort /health 250384.97
+gort /kv/a 249557.04
+gort loadgen 831914 77 103
+gort rss 3028
+go /health 251087.00
+go /kv/a 251406.20
+go loadgen 511934 93 520
+go rss 17592
+rust /health 243734.00
+rust /kv/a 240946.24
+rust loadgen 760099 82 142
+rust rss 5112
+blood /health 49474.69
+blood /kv/a 49164.47
+blood loadgen 1014047 62 154
+blood rss 2848
+java512m /health 223724.16
+java512m /kv/a 229265.25
+java512m loadgen 472658 130 194
+java512m rss 423280
+java1g /health 220170.72
+java1g /kv/a 230030.13
+java1g loadgen 462480 132 198
+java1g rss 748004
+gort /health 242775.02
+gort /kv/a 233887.49
+gort loadgen 835994 78 99
+gort rss 2956
+go /health 249505.15
+go /kv/a 254735.97
+go loadgen 505976 93 533
+go rss 17824
+rust /health 242303.82
+rust /kv/a 244117.78
+rust loadgen 759611 82 143
+rust rss 5108
+blood /health 49606.91
+blood /kv/a 49377.18
+blood loadgen 1015000 58 155
+blood rss 2980
+java256m /health 215361.44
+java256m /kv/a 229883.30
+java256m loadgen 474436 130 196
+java256m rss 266804

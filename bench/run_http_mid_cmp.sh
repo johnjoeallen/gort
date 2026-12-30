@@ -1,7 +1,8 @@
 #!/bin/bash
-# gort/http-mid (gortc, -O2) against the same routes in Go net/http, Rust hyper+Tokio and Java 25 (JDK httpserver, virtual threads) at three heap limits
+# gort/http-mid (gortc, -O2) against the same routes in Go net/http, Rust hyper+Tokio, Blood pkg/http and Java 25 (JDK httpserver, virtual threads) at three heap limits
 # (-Xmx256m, 512m, 1g), all driven by the same clients: ApacheBench (keep-alive, 64 connections) and the repo's multi-threaded loadgen (GET /).
 # Servers on cores 0-3 (four workers), clients on cores 8-15. Records throughput, latency and the server's peak resident memory (VmHWM).
+# Needs `blood` (and a `clang` 16+) on PATH for the Blood server.
 # usage: run_http_mid_cmp.sh [reps] [tag]   writes results/http_mid_cmp_<tag>.{txt,md}   (tag defaults to "now")
 D=$(cd "$(dirname "$0")" && pwd); R=${1:-5}; TAG=${2:-now}; BIN=${TMPDIR:-$HOME/tmp/claude}/http_mid_cmp; mkdir -p "$BIN"
 GC="$D/../gortc/target/release/gortc"; (cd "$D/../gortc" && cargo build --release -q) || exit 1
@@ -10,9 +11,10 @@ export GORTC_OPT=-O2
 (cd "$D/httpmid/go" && go build -o "$BIN/go" .) || exit 1
 (cd "$D/httpmid/java" && javac -d "$BIN/javaout" HttpMid.java) || exit 1
 (cd "$D/httpmid/rust" && cargo build --release -q --offline && cp target/release/httpmid_rs "$BIN/rust") || exit 1
-names=(gort go rust java256m java512m java1g)
+(cd "$D/httpmid/blood" && blood pkg fetch >/dev/null && blood build httpmid.main --release -o "$BIN/blood") || exit 1
+names=(gort go rust blood java256m java512m java1g)
 cmdline() { case $1 in
-  gort) echo "$BIN/gort --port=$2 --workers=4";; go) echo "$BIN/go --port=$2 --workers=4";; rust) echo "$BIN/rust port=$2 workers=4";;
+  gort) echo "$BIN/gort --port=$2 --workers=4";; go) echo "$BIN/go --port=$2 --workers=4";; rust) echo "$BIN/rust port=$2 workers=4";; blood) echo "$BIN/blood $2 4";;
   java256m) echo "java -XX:ActiveProcessorCount=4 -Xmx256m -cp $BIN/javaout HttpMid --port=$2";;
   java512m) echo "java -XX:ActiveProcessorCount=4 -Xmx512m -cp $BIN/javaout HttpMid --port=$2";;
   java1g)   echo "java -XX:ActiveProcessorCount=4 -Xmx1g -cp $BIN/javaout HttpMid --port=$2";; esac; }
@@ -40,8 +42,8 @@ for rep in $(seq "$R"); do
 done
 python3 - "$OUT" > "$D/results/http_mid_cmp_$TAG.md" <<'PY'
 import sys, statistics as st, collections
-names = ["gort", "go", "rust", "java256m", "java512m", "java1g"]
-lab = {"gort": "Gort", "go": "Go", "rust": "Rust", "java256m": "Java 256m", "java512m": "Java 512m", "java1g": "Java 1g"}
+names = ["gort", "go", "rust", "blood", "java256m", "java512m", "java1g"]
+lab = {"gort": "Gort", "go": "Go", "rust": "Rust", "blood": "Blood", "java256m": "Java 256m", "java512m": "Java 512m", "java1g": "Java 1g"}
 d = collections.defaultdict(list); lat = collections.defaultdict(list); rss = collections.defaultdict(list); dead = collections.defaultdict(int)
 for l in open(sys.argv[1]):
     f = l.split(); b, p = f[0], f[1]

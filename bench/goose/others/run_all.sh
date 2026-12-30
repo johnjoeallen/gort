@@ -12,6 +12,7 @@ t "C++ vector arena" $T/cpp_vec
 t "Rust Vec arena" $T/rust_arena
 t "Gort region struct" $T/gort_region
 t "Go slice arena" $T/go_arena
+t "Blood Vec arena" $T/blood_arena
 t "Java int arrays -Xmx256m" java -XX:ActiveProcessorCount=1 -Xmx256m -cp $T/java BinTrees arena
 t "Java objects -Xmx256m" java -XX:ActiveProcessorCount=1 -Xmx256m -cp $T/java BinTrees obj
 t "Java objects -Xmx512m" java -XX:ActiveProcessorCount=1 -Xmx512m -cp $T/java BinTrees obj
@@ -19,4 +20,5 @@ t "Java objects -Xmx1g" java -XX:ActiveProcessorCount=1 -Xmx1g -cp $T/java BinTr
 t "Gort counted ref" $T/gort_counted
 t "C++ new/delete" $T/cpp_new
 t "Rust Box" $T/rust_box
+t "Blood Box" $T/blood_box
 t "Go pointers (GC)" $T/go_ptr
