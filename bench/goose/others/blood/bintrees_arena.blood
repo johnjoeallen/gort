@@ -1,0 +1,59 @@
+/// binary-trees over one Vec that is cleared between trees, the Blood spelling of bintrees_arena.rs.
+namespace bench.arena
+
+const MAXDEPTH: u64 = 17
+const MINDEPTH: u64 = 4
+
+/// 0 = null: index 0 is the sentinel slot.
+@derive(Copy)
+struct Node { l: u32, r: u32 }
+
+fn make(mut pool: Vec<Node>, depth: u64) -> u32 {
+    if depth == 0 {
+        pool.push(Node { l: 0, r: 0 })
+        return pool.len().to_u32() - 1
+    }
+    let l = make(mut pool, depth - 1)
+    let r = make(mut pool, depth - 1)
+    pool.push(Node { l, r })
+    pool.len().to_u32() - 1
+}
+
+fn check(pool: [Node], i: u32) -> u64 {
+    let n = pool[i.to_u64()]
+    if n.l == 0 || n.r == 0 { return 1 }
+    1 + check(pool, n.l) + check(pool, n.r)
+}
+
+fn tree_check(mut pool: Vec<Node>, depth: u64) -> u64 {
+    pool.clear()
+    pool.push(Node { l: 0, r: 0 })
+    let root = make(mut pool, depth)
+    check(pool, root)
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.new()
+    let pool = Vec.new<Node>()
+    emit(mut out, tree_check(mut pool, MAXDEPTH + 1))
+    let long = Vec.new<Node>()
+    long.push(Node { l: 0, r: 0 })
+    let lroot = make(mut long, MAXDEPTH)
+    loop (d: u64 = MINDEPTH) {
+        if d > MAXDEPTH { break }
+        let iters: u64 = 1u64 << (MAXDEPTH - d + MINDEPTH)
+        let sum: u64 = 0
+        for _ in 0..iters { sum = sum + tree_check(mut pool, d) }
+        emit(mut out, iters)
+        emit(mut out, d)
+        emit(mut out, sum)
+        continue(d + 2)
+    }
+    emit(mut out, check(long, lroot))
+    std.sys.Stdio.write_out(out.view_of())?
+}
+
+fn emit(mut out: std.bytes.Bytes, v: u64) {
+    out.push_u64(v)
+    out.push_byte(10)
+}

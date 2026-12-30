@@ -1,0 +1,96 @@
+/// Blood pkg/http equivalent of gort/http-mid for the routes the benchmark uses: GET / and /health, GET|PUT|DELETE /kv/{key}.
+/// One poll reactor and SO_REUSEPORT listener per worker; a mutex'd Map (std has no RwLock) and a write counter, as store.gort has.
+/// usage: httpmid <port> <workers>   (listens on 127.0.0.1)
+namespace httpmid
+
+struct App {
+    kv: std.sync.Shared<std.sync.Mutex<Map<str, str>>>,
+    writes: std.sync.Shared<std.sync.Atomic<u64>>,
+}
+
+impl http.Handler for App {
+    fn check_head(mut _app: Self, _head: http.RequestHead, _rx: [u8], _date: [u8], mut _tx: std.bytes.Bytes) -> bool { true }
+
+    fn handle(mut app: Self, req: http.WireRequest, rx: [u8], date: [u8], close: bool, mut tx: std.bytes.Bytes) {
+        let start = req.head.target.off.to_u64()
+        let path: [u8] = rx[start..start + req.head.path_len.to_u64()]
+        let method = req.head.method
+        if path.len > 4 && std.bytes.eq(path[0..4], b"/kv/") {
+            let key: str = std.bytes.to_str(path[4..path.len]) ?? ""
+            match method {
+                .Get => {
+                    let found: Option<str> = std.sync.Shared.with_mutex(app.kv, { kv => kv.lookup(key) })
+                    if found is .Some(v) {
+                        reply(mut tx, 200, "$v\n", date, close)
+                    } else {
+                        reply(mut tx, 404, "no such key\n", date, close)
+                    }
+                }
+                .Put => {
+                    let off = req.body.off.to_u64()
+                    let body: str = std.bytes.to_str(rx[off..off + req.body.len.to_u64()]) ?? ""
+                    let existed: bool = std.sync.Shared.with_mutex(app.kv, { mut kv =>
+                        let had = kv.contains(key)
+                        kv.insert(key.clone(), body.clone())
+                        had
+                    })
+                    let _ = std.sync.Shared.with(app.writes, { n => n.fetch_add(1, std.sync.Ordering.Relaxed) })
+                    if existed {
+                        reply(mut tx, 200, "replaced\n", date, close)
+                    } else {
+                        let answer = http.Response.text(201, "created\n").with_header("Location", "/kv/$key")
+                        http.write_response(mut tx, move answer, date, close, .Full)
+                    }
+                }
+                .Delete => {
+                    let existed: bool = std.sync.Shared.with_mutex(app.kv, { mut kv => kv.remove(key).is_some() })
+                    if existed {
+                        let _ = std.sync.Shared.with(app.writes, { n => n.fetch_add(1, std.sync.Ordering.Relaxed) })
+                        reply(mut tx, 204, "", date, close)
+                    } else {
+                        reply(mut tx, 404, "no such key\n", date, close)
+                    }
+                }
+                _ => reply(mut tx, 405, "method not allowed\n", date, close),
+            }
+        } else if std.bytes.eq(path, b"/") {
+            reply(mut tx, 200, "hello\n", date, close)
+        } else if std.bytes.eq(path, b"/health") {
+            reply(mut tx, 200, "ok\n", date, close)
+        } else {
+            reply(mut tx, 404, "not found\n", date, close)
+        }
+    }
+}
+
+fn reply(mut tx: std.bytes.Bytes, status: u16, body: str, date: [u8], close: bool) {
+    let bytes: [u8] = body
+    http.write_bytes_response(mut tx, status, "text/plain", bytes, date, close)
+}
+
+pub fn main() needs { std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let args = std.os.args()
+    let port = std.num.parse_u64(args[0])?.to_u32().to_u16()
+    let workers = std.num.parse_u64(args[1])?
+    provide { std.sys.Net.Live, std.sys.Poll.Live, std.sys.Clock.Live, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let listeners: http.ListenerShards = http.listen_shards(http.LOOPBACK, port, workers)?
+        defer listeners.close()
+        let kv = std.sync.Shared.new_mutex<Map<str, str>>(Map.new<str, str>())
+        defer std.sync.Shared.release_mutex(move kv)
+        let writes = std.sync.Shared.new_atomic<u64>(0)
+        defer std.sync.Shared.release_atomic(move writes)
+        let stop = std.sync.Atomic.new<bool>(false)
+        let borrowed: Vec<std.os.BorrowedFd> = listeners.borrowed()
+        http.serve_sharded_until<App>(
+            borrowed,
+            stop,
+            1000,
+            |_sid: u64| -> App { App { kv: kv.share(), writes: writes.share() } },
+            |move app: App| -> () {
+                let App { kv, writes } = move app
+                std.sync.Shared.release_mutex(move kv)
+                std.sync.Shared.release_atomic(move writes)
+            },
+        )?
+    }
+}

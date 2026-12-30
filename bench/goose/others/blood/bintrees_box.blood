@@ -1,0 +1,49 @@
+/// binary-trees with one heap object per node, the Blood spelling of bintrees_box.rs.
+namespace bench.box
+
+const MAXDEPTH: u64 = 17
+const MINDEPTH: u64 = 4
+
+struct Node { l: Option<Box<Node>>, r: Option<Box<Node>> }
+
+fn make(depth: u64) -> Box<Node> {
+    if depth == 0 { return Box.new(Node { l: .None, r: .None }) }
+    let l = make(depth - 1)
+    let r = make(depth - 1)
+    Box.new(Node { l: .Some(move l), r: .Some(move r) })
+}
+
+fn check(n: Node) -> u64 {
+    match (n.l, n.r) {
+        (.Some(l), .Some(r)) => 1 + check(l.view()) + check(r.view()),
+        _ => 1,
+    }
+}
+
+fn tree_check(depth: u64) -> u64 {
+    let root = make(depth)
+    check(root.view())
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.new()
+    emit(mut out, tree_check(MAXDEPTH + 1))
+    let long = make(MAXDEPTH)
+    loop (d: u64 = MINDEPTH) {
+        if d > MAXDEPTH { break }
+        let iters: u64 = 1u64 << (MAXDEPTH - d + MINDEPTH)
+        let sum: u64 = 0
+        for _ in 0..iters { sum = sum + tree_check(d) }
+        emit(mut out, iters)
+        emit(mut out, d)
+        emit(mut out, sum)
+        continue(d + 2)
+    }
+    emit(mut out, check(long.view()))
+    std.sys.Stdio.write_out(out.view_of())?
+}
+
+fn emit(mut out: std.bytes.Bytes, v: u64) {
+    out.push_u64(v)
+    out.push_byte(10)
+}
