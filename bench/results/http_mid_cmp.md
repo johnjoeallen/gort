@@ -1,12 +1,30 @@
 # gort/http-mid against Go, Rust and Java 25 (three heap limits)
 
+## Latest figures (2027-01-01, with Blood)
+
+Median requests per second (min-max) over HTTP/1.1 keep-alive, 64 connections, all three routes driven by the repo's four-thread load generator; servers on cores 0-3, four workers, median of 5.
+Reproduce with `bench/run_http_mid_cmp.sh [reps] [tag]`. Method, sources and caveats: [`full_comparison.md`](full_comparison.md); output: [`http_mid_cmp_blood.md`](http_mid_cmp_blood.md).
+
+| route | Gort | Go | Rust | Blood | Java 256m | Java 512m | Java 1g |
+|---|---|---|---|---|---|---|---|
+| GET /health | 837603 (831431-844278) | 518544 (517120-521876) | 784624 (778359-790000) | 925361 (920335-928318) | 477120 (476196-482356) | 477961 (473874-480587) | 471189 (468263-480872) |
+| GET /kv/a | 775150 (773593-778854) | 512931 (510556-514195) | 774687 (769596-780961) | 897770 (895603-903701) | 480106 (473016-481131) | 476440 (471243-482303) | 476413 (470763-483023) |
+| GET / | 859243 (854895-860239) | 523532 (515799-524438) | 784611 (769067-791782) | 930394 (929275-933968) | 484652 (483173-491763) | 486059 (478458-493184) | 482737 (478805-492424) |
+| p50 / p99 latency, GET /health (us) | 76 / 94 | 91 / 505 | 79 / 139 | 68 / 169 | 128 / 212 | 129 / 191 | 130 / 193 |
+| p50 / p99 latency, GET /kv/a (us) | 80 / 110 | 92 / 517 | 80 / 140 | 64 / 160 | 128 / 194 | 129 / 193 | 130 / 162 |
+| p50 / p99 latency, GET / (us) | 73 / 105 | 91 / 503 | 78 / 139 | 62 / 162 | 127 / 192 | 127 / 163 | 128 / 154 |
+| peak resident memory (MB, median) | 3 | 17 | 5 | 3 | 256 | 413 | 723 |
+
+## Earlier runs (history, superseded by the table above)
+
+These compare versions of gortc with each other. `/health` and `/kv/a` were driven by `ab -k` (HTTP/1.0, one thread), and there was no Blood server, so they do not compare with the latest figures.
+
 Same routes in every server (`/`, `/health`, `/kv/:key` GET/PUT/DELETE), same clients, servers on cores 0-3 with four workers, clients on cores 8-15, five interleaved runs, 3 s warm-up, medians.
 Java 25.0.4 is the JDK's `com.sun.net.httpserver` with a virtual thread per request, `-XX:ActiveProcessorCount=4` and `-Xmx256m`, `-Xmx512m` or `-Xmx1g`. Go is `net/http` with `GOMAXPROCS=4`.
-Rust is hyper + Tokio (four worker threads, one shared listener). Gort is `gort/http-mid` built by gortc `-O2`. Reproduce with `bench/run_http_mid_cmp.sh [reps] [tag]`.
-Three runs of the same script on three versions of gortc, newest first (raw data in the `.txt` files):
+Rust is hyper + Tokio (four worker threads, one shared listener). Gort is `gort/http-mid` built by gortc `-O2`. Three runs of the same script on three versions of gortc, newest first (raw data in the `.txt` files):
 `pool` = `views` plus a thread-local size-class pool (32 B to 16 KB) for string data and array runs (malloc calls per request 37 -> 2, throughput within noise: 882k -> 898k); `views` = typed chunk arenas, array headers (and slice headers) pooled, per-thread live counters, thread-local exception slot; `after` = typed chunk arenas and the thread-local exception slot only; `before` = gortc without any of that.
 
-## Current gortc (`pool`: array headers pooled, and string data and array runs from a size-class pool)
+## gortc with pooling (`pool`: array headers pooled, and string data and array runs from a size-class pool)
 
 Median requests per second (min-max); servers on cores 0-3, four workers.
 
@@ -62,7 +80,7 @@ Median requests per second (min-max); servers on cores 0-3, four workers.
 
 Runs dropped because the server was dead when the client started: Gort 3
 
-## Reading
+## Reading (of the earlier runs)
 
 * **Throughput.** On the multi-threaded client (`GET /`): Gort 882k, Rust 817k, Go 536k, Java 494-501k requests/s. Gort is 8% ahead of hyper+Tokio, 65% ahead of Go and 76-78% ahead of Java at every heap size.
   `ab` is one thread and caps near 270k, so its rows say only that nothing is slower than the client. Gort went 589k (before) -> 596k (arenas) -> 882k (array headers pooled).
@@ -76,7 +94,7 @@ Runs dropped because the server was dead when the client started: Gort 3
 * **Bugs this run found.** `gort_exc`, the exception in flight, was one global shared by all worker threads; when a load run ended and several workers took an `IoError` at once they overwrote each other's slot and the server died
   with `null value used` in about half the runs (the `before` table drops those runs; 3 of 5 for Gort). Fixed by making it thread-local (0 deaths in 12 trials afterwards, none since).
 
-## Caveats
+## Caveats (of the earlier runs)
 
 Go, Rust and Java implement only the benchmarked routes, not the other `http-mid` routes, bodies, uploads, streaming or JSON, so they do less work per request than `http-mid`; that favours them. Rust uses one shared listener with
 work stealing, gortc one `SO_REUSEPORT` listener per worker. Four client threads may cap Rust's 817k and Gort's 882k. Peak memory is `VmHWM` of the server process after the runs of that server, so it includes the warm-up.

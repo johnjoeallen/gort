@@ -5,10 +5,15 @@ Run with `bench/run_goose.sh`. Sources: `bench/goose/{fib,bintrees}.gort` and `b
 Same machine as the other results (Ryzen 9 9950X3D, Linux 6.12, gcc 14.2), one core (`taskset -c 2`), `-O2` for both (`GORTC_OPT=-O2`, `goose -O2`), Goose at its current main.
 Both programs print identical output. Times are in-process (fib) or whole-process wall (bintrees), best of several runs.
 
+Latest figures (2026-12-30, the same as [`full_comparison.md`](full_comparison.md)):
+
 | workload | Gort | Goose | Goose ahead by |
 |---|---|---|---|
-| fib(42), naive recursion | 210-234 ms | 1 ms | ~200x |
-| binary-trees, depth 17 | 141 ms, 19.8 MB peak (445 ms, 25.9 MB before arenas) | 28 ms, 9.0 MB peak | ~5x, 2.2x less memory |
+| fib(42), naive recursion | 212 ms | 1 ms | ~200x |
+| binary-trees, depth 17, counted `ref` per node | 140 ms, 19.4 MB peak | 20 ms, 8.3 MB peak | 7x, 2.3x less memory |
+| binary-trees, depth 17, `region struct` | 50 ms, 10.4 MB peak | 20 ms, 8.3 MB peak | 2.5x, 1.3x less memory |
+
+The sections from "Arena prototypes" on are a record of the work as it happened, so their figures are those measured at each step, except the every-language table, which is current.
 
 ## Reading
 
@@ -27,7 +32,7 @@ Both programs print identical output. Times are in-process (fib) or whole-proces
 
 ## Caveats
 Two workloads out of Goose's sixteen, single machine, one core, small number of runs. The Gort programs were written for this comparison in the obvious style
-(`ref Node` with optional children); a pool-based or array-of-values Gort version might narrow the bintrees gap, and I did not try one. Arenas in gortc are the expected fix for the bintrees row.
+(`ref Node` with optional children); a pool-based or array-of-values Gort version might narrow the bintrees gap, and I did not try one. Arenas are now in gortc (see below).
 
 ## Arena prototypes for the binary-trees gap (hand-patched C, not in gortc)
 
@@ -54,21 +59,24 @@ Update 2: array headers (and slice headers) now come from a thread-local slot po
 
 ## Binary-trees in every language (depth 17, identical output checked byte for byte)
 
-Median of 5 wall-clock runs pinned to one core (`taskset -c 2`, `/usr/bin/time`, 10 ms resolution, so it includes process and JVM start-up), peak resident memory. gortc is the current build (typed arenas and array-header pool).
-Sources are in `bench/goose/others/` (C++ and Rust are Goose's own, with the depth set to 17; Go and Java are new); `others/run.sh` runs them (it expects the binaries in `~/tmp/claude/bt_all`).
+Median of 7 wall-clock runs pinned to one core (`taskset -c 2`, `/usr/bin/time`, 10 ms resolution, so it includes process and JVM start-up), peak resident memory. gortc is the current build (typed arenas and array-header pool).
+Sources are in `bench/goose/others/` (C++ and Rust are Goose's own, with the depth set to 17; Go and Java are new); Blood's are in `others/blood/`; `others/run_all.sh` runs them.
 
 | Language / variant | Time | Peak memory |
 |---|---|---|
-| Goose (bump pool per tree) | 20 ms | 8.2 MB |
-| C++ vector arena (index children) | 40 ms | 11.1 MB |
+| Goose (bump pool per tree) | 20 ms | 8.3 MB |
+| C++ vector arena (index children) | 40 ms | 11.0 MB |
 | Rust Vec arena (index children) | 40 ms | 8.1 MB |
-| Go slice arena (index children) | 60 ms | 17.7 MB |
+| **Gort (`region struct`)** | **50 ms** | **10.4 MB** |
+| Blood `Vec` arena | 50 ms | 7.6 MB |
+| Go slice arena (index children) | 60 ms | 17.6 MB |
 | Java 25 objects, -Xmx256m / 512m / 1g | 80 / 90 / 90 ms | 129 / 200 / 335 MB |
-| Java 25 int arrays, -Xmx256m / 512m / 1g | 90 / 90 / 90 ms | 62 / 62 / 65 MB |
+| Java 25 int arrays, -Xmx256m | 90 ms | 62 MB |
 | **Gort (gortc, counted `ref` per node)** | **140 ms** | **19.4 MB** |
-| C++ new/delete per node | 230 ms | 19.6 MB |
-| Rust `Box` per node | 260 ms | 17.9 MB |
-| Go pointer per node (GC) | 660 ms | 20.7 MB |
+| Blood `Box` per node | 150 ms | 9.7 MB |
+| C++ new/delete per node | 230 ms | 19.5 MB |
+| Rust `Box` per node | 260 ms | 17.8 MB |
+| Go pointer per node (GC) | 670 ms | 20.7 MB |
 
 Gort's row is the like-for-like one for the per-node-allocation variants (C++ new/delete, Rust Box, Go pointers, Java objects): one heap object per node, freed when the tree goes. Against those Gort is faster than C++ and Rust and
 far faster than Go. The arena rows free a whole tree by resetting a length, which is only valid when nothing outside the pool can point into it, no node has a destructor, and the pool is the unit being freed. Gort's handles are counted and shareable and
