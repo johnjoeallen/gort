@@ -50,14 +50,21 @@ for l in open(sys.argv[1]):
     if float(f[2]) == 0: dead[b] += 1; continue
     d[(b, p)].append(float(f[2]))
     lat[(b, p)].append((float(f[3]), float(f[4])))
-print("Median requests per second (min-max) over HTTP/1.1; servers on cores 0-3, four workers.\n")
+print("Median requests per second (min-max) over HTTP/1.1; servers on cores 0-3, four workers. Percentages are the difference from Gort: more is better for requests, less for latency and memory.\n")
 print("| route | " + " | ".join(lab[b] for b in names) + " |\n|---|" + "---|" * len(names))
 routes = [("/health", "GET /health"), ("/kv/a", "GET /kv/a"), ("/", "GET /")]
+# every column but Gort's also shows its difference from Gort's median: (other - Gort) / Gort
+def cell(vals, b):
+    v = st.median(vals[b]); g = st.median(vals["gort"]) if vals["gort"] else 0
+    return f"{v:.0f}" + (f" {round(100 * (v - g) / g):+d}%" if b != "gort" and g else "")
+def row(title, vals, extra=lambda b: ""):
+    print(f"| {title} | " + " | ".join(cell(vals, b) + extra(b) if vals[b] else "-" for b in names) + " |")
 for p, t in routes:
-    print(f"| {t} | " + " | ".join(f"{st.median(d[(b,p)]):.0f} ({min(d[(b,p)]):.0f}-{max(d[(b,p)]):.0f})" if d[(b,p)] else "-" for b in names) + " |")
+    row(t, {b: d[(b,p)] for b in names}, lambda b: f" ({min(d[(b,p)]):.0f}-{max(d[(b,p)]):.0f})")
 for p, t in routes:
-    print(f"| p50 / p99 latency, {t} (us) | " + " | ".join(f"{st.median(x[0] for x in lat[(b,p)]):.0f} / {st.median(x[1] for x in lat[(b,p)]):.0f}" if lat[(b,p)] else "-" for b in names) + " |")
-print("| peak resident memory (MB, median) | " + " | ".join(f"{st.median(rss[b])/1024:.0f}" if rss[b] else "-" for b in names) + " |")
+    p50 = {b: [x[0] for x in lat[(b,p)]] for b in names}; p99 = {b: [x[1] for x in lat[(b,p)]] for b in names}
+    print(f"| p50 / p99 latency, {t} (us) | " + " | ".join(f"{cell(p50, b)} / {cell(p99, b)}" if p50[b] else "-" for b in names) + " |")
+row("peak resident memory (MB, median)", {b: [x / 1024 for x in rss[b]] for b in names})
 print("\nRuns dropped because the server was dead when the client started: " + ", ".join(f"{lab[b]} {dead[b]}" for b in names if dead[b]))
 PY
 cat "$D/results/http_mid_cmp_$TAG.md"
