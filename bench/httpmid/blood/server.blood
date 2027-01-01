@@ -1,0 +1,691 @@
+/// server.gort, pipeline.gort, reader.gort and stream.gort, as a state machine on one poll loop per worker: Blood has no green threads, so
+/// what Gort's connection vthread waits for (input, output space, a sleeping request, the next piece of a stream) is a state here.
+/// usage: httpmid --port=8080 --workers=4 --uploads=/var/tmp [--sequential]
+namespace httpmid
+
+const MAX_HEAD: u64 = 16384
+const MAX_BODY: u64 = 1048576
+const UPLOAD_MAX: u64 = 67108864
+const DEPTH: u64 = 16
+const MAX_BATCH: u64 = 65536
+const LINGER_MS: u64 = 2000
+const LINGER_BYTES: u64 = 268435456
+const READ_SIZE: u64 = 4096
+const STREAM_SIZE: u64 = 8192
+
+const READ: u32 = 1
+const WRITE: u32 = 2
+
+struct Config { port: u16, workers: u64, uploads: str, sequential: bool }
+
+@derive(Copy, Eq)
+enum Ending { ClientClosed, ServerClosed, ServerRejected }
+
+/// One request in flight: its answer, and when it is ready (0: already).
+struct Slot { bytes: Vec<u8>, keep_alive: bool, ready_at: u64 }
+
+/// A body being read.
+struct Incoming { req: Request, decoder: BodyDecoder }
+
+/// A streamed body being sent, after its head.
+struct Stream {
+    source: Source,
+    chunked: bool,
+    open: bool,
+    at: u64,        // File: the offset reached; Lines: the next line
+    left: u64,      // File: bytes to go
+    due: u64,       // Lines: when the next line may go
+}
+
+struct Conn {
+    fd: i32,
+    serial: u64,
+    interest: u32,
+    // the reader: unconsumed input is buf[start..end]; the buffer is empty while the connection is idle
+    buf: Vec<u8>,
+    start: u64,
+    end: u64,
+    consumed: u64,
+    limit: u64,
+    // answers
+    queue: Vec<Slot>,           // in request order
+    out: Vec<u8>,               // being written
+    sent: u64,
+    closes: bool,               // the connection ends once `out` is written
+    held: Option<Request>,      // read but not admitted: a barrier waits for the others
+    incoming: Option<Incoming>,
+    stream: Option<Stream>,
+    closing: bool,
+    peer_closed: bool,
+    rejected: bool,
+    lingering: bool,
+    linger_until: u64,
+    discarded: u64,
+}
+
+fn Conn.new(fd: i32, serial: u64) -> Conn {
+    Conn {
+        fd, serial, interest: READ, buf: Vec.new<u8>(), start: 0, end: 0, consumed: 0, limit: 0,
+        queue: Vec.new<Slot>(), out: Vec.new<u8>(), sent: 0, closes: false, held: Option.None, incoming: Option.None, stream: Option.None,
+        closing: false, peer_closed: false, rejected: false, lingering: false, linger_until: 0, discarded: 0,
+    }
+}
+
+/// What a connection wants from the loop after it has run as far as it can.
+enum Next {
+    Wait { interest: u32, deadline: u64 },      // deadline 0: none
+    Again,                                      // it yielded: run it after the others
+    Close,
+}
+
+// ---------- the reader ----------
+
+/// Buffers are returned to the worker's pool when drained, so an idle connection owns none.
+fn Conn.buffer(mut c: Conn, mut pool: Vec<Vec<u8>>) {
+    if c.buf.len() == 0 {
+        if pool.len() > 0 { c.buf = pool.pop() ?? Vec.new<u8>() }
+        if c.buf.len() == 0 { c.buf = Vec.filled(READ_SIZE, 0) }
+        c.start = 0
+        c.end = 0
+        c.consumed = 0
+    }
+}
+
+fn Conn.release_if_drained(mut c: Conn, mut pool: Vec<Vec<u8>>) {
+    if c.consumed == c.end && c.buf.len() > 0 {
+        let buf = std.mem.take(mut c.buf)
+        if buf.len() == READ_SIZE && pool.len() < 64 { pool.push(move buf) }
+        c.start = 0
+        c.end = 0
+        c.consumed = 0
+    }
+}
+
+/// Where the head ends in buf (just past the blank line), if the whole head is there.
+fn Conn.head_end(c: Conn, from: u64) -> Option<u64> {
+    let d: [u8] = c.buf
+    let i = from + 3
+    while i < c.end {
+        let n = index_of(d[0..c.end], 10, i)
+        if n >= c.end { return Option.None }
+        if d[n - 1] == 13 && d[n - 2] == 10 && d[n - 3] == 13 { return Option.Some(n + 1) }
+        i = n + 1
+    }
+    Option.None
+}
+
+/// Free space at the tail for the next read. false: the buffer is full and already at `limit`.
+fn Conn.make_room(mut c: Conn) -> bool {
+    if c.end < c.buf.len() { return true }
+    if c.start > 0 {
+        let n = c.end - c.start
+        for i in 0..n { c.buf[i] = c.buf[c.start + i] }
+        c.end = n
+        if c.consumed >= c.start { c.consumed -= c.start }
+        c.start = 0
+        return true
+    }
+    if c.buf.len() >= c.limit { return false }
+    let bigger = Vec.filled(c.buf.len() * 2, 0u8)
+    for i in 0..c.end { bigger[i] = c.buf[i] }
+    c.buf = move bigger
+    true
+}
+
+/// The result of one read into the tail: bytes, 0 for a closed peer, -1 for nothing now.
+fn Conn.fill(mut c: Conn) -> i64 needs { Io } fails { Refused } {
+    let n = Io.recv(c.fd, mut c.buf.items.slice_mut(c.end, c.buf.len()))
+    if n == -2 { fail Refused.Io }
+    if n > 0 { c.end += n.to_u64() }
+    n
+}
+
+/// The next request head without waiting: buffered input first, then whatever the socket has now.
+fn Conn.poll_request(mut c: Conn, mut pool: Vec<Vec<u8>>) -> Option<Request> needs { Io } fails { Refused } {
+    c.buffer(mut pool)
+    c.start = c.consumed
+    c.limit = MAX_HEAD
+    loop {
+        if c.head_end(c.start) is .Some(at) {
+            c.consumed = at
+            return Option.Some(parse_head(c.buf[c.start..at])?)
+        }
+        if !c.make_room() { fail Refused.TooLarge }
+        let n = c.fill()?
+        if n == -1 { return Option.None }
+        if n == 0 {
+            c.closing = true
+            c.peer_closed = true
+            return Option.None
+        }
+    }
+}
+
+// ---------- answers ----------
+
+fn Conn.push_slot(mut c: Conn, move bytes: Vec<u8>, keep_alive: bool, ready_at: u64) {
+    c.queue.push(Slot { bytes: move bytes, keep_alive, ready_at })
+}
+
+/// An error answer: queued behind what came before it, then the connection ends.
+fn Conn.reject(mut c: Conn, why: Refused) fails { Refused } {
+    let code: u16 = match why {
+        .TooLarge => 431,
+        .BodyTooLarge => 413,
+        .NotImplemented => 501,
+        .BadRequest => 400,
+        .BadBody => 400,
+        .Io => fail Refused.Io,
+    }
+    let text: str = match why {
+        .TooLarge => "headers too large\n",
+        .BodyTooLarge => "payload too large\n",
+        .NotImplemented => "not implemented\n",
+        _ => "bad request\n",
+    }
+    c.push_slot(render(reply(code, text), false, false, true), false, 0)
+    c.closing = true
+    c.rejected = true
+}
+
+fn Conn.start_stream(mut c: Conn, req: Request, move r: Reply) {
+    let chunked = false
+    let open = req.keep_alive
+    let source = r.source
+    match source {
+        .Lines { .. } => {
+            chunked = !req.http10
+            if req.http10 { open = false }
+        }
+        _ => {}
+    }
+    let head = std.bytes.Bytes.new()
+    render_head(r, open, req.http10, chunked, mut head)
+    c.out = std.bytes.Bytes.into_vec(move head)
+    c.sent = 0
+    let s = Stream { source, chunked, open, at: 0, left: 0, due: 0 }
+    match source {
+        .File { offset, length, .. } => {
+            s.at = offset
+            s.left = length
+        }
+        _ => {}
+    }
+    c.stream = Option.Some(move s)
+    if !open { c.closing = true }
+}
+
+/// Runs a request whose body is complete and queues (or starts sending) its answer.
+fn Conn.dispatch(mut c: Conn, req: Request, body: [u8], upload: i32, upload_len: u64, store: Store, routes: [Route]) needs { Io } {
+    let Outcome { reply: r, wait_ms } = answer(req, body, upload, upload_len, store, routes)
+    if r.is_stream() {
+        // nothing is in flight and everything before it has been sent: a streaming route is a barrier
+        c.start_stream(req, move r)
+        if req.method == Method.Head { c.finish_stream() }
+    } else {
+        let ready_at: u64 = if wait_ms > 0 { Io.now_ms() + wait_ms } else { 0 }
+        c.push_slot(render(move r, req.keep_alive, req.http10, req.method != Method.Head), req.keep_alive, ready_at)
+    }
+}
+
+fn Conn.finish_stream(mut c: Conn) needs { Io } {
+    if std.mem.take(mut c.stream) is .Some(s) {
+        let source = s.source
+        if source is .File { fd, .. } { Io.close(fd) }
+        if !s.open {
+            c.closes = true
+            c.closing = true
+        }
+    }
+}
+
+/// Sends the next piece of a streamed body. true: it gave up the turn (the other connections go first, or the next line is not due).
+fn Conn.stream_piece(mut c: Conn) -> Option<Next> needs { Io } fails { Refused } {
+    let now_ms = Io.now_ms()
+    let .Some(s) = std.mem.take(mut c.stream) else { return Option.None }
+    let source = s.source
+    let done = false
+    let next: Option<Next> = Option.None
+    match source {
+        .File { fd, .. } => {
+            if s.left > 0 {
+                let n = Io.sendfile(c.fd, fd, s.at, s.left)
+                if n == -2 {
+                    Io.close(fd)
+                    fail Refused.Io
+                }
+                if n == -1 {
+                    next = Option.Some(Next.Wait { interest: WRITE, deadline: 0 })
+                } else if n == 0 {
+                    done = true
+                } else {
+                    s.at += n.to_u64()
+                    s.left -= n.to_u64()
+                    if s.left > 0 { next = Option.Some(Next.Again) }
+                }
+            }
+            if s.left == 0 { done = true }
+        }
+        .Lines { count, delay } => {
+            if s.at >= count {
+                if s.chunked {
+                    c.out = b"0\r\n\r\n".to_vec()
+                    c.sent = 0
+                }
+                done = true
+            } else if s.due > now_ms {
+                next = Option.Some(Next.Wait { interest: 0, deadline: s.due })
+            } else {
+                let line = number_text("line ", s.at, "\n")
+                if s.chunked {
+                    let piece = std.bytes.Bytes.new()
+                    push_hex(line.len(), mut piece)
+                    piece.push_str("\r\n")
+                    piece.push_bytes(line)
+                    piece.push_str("\r\n")
+                    c.out = std.bytes.Bytes.into_vec(move piece)
+                } else {
+                    c.out = move line
+                }
+                c.sent = 0
+                s.at += 1
+                if delay > 0 { s.due = now_ms + delay }
+            }
+        }
+        .Memory => { done = true }
+    }
+    c.stream = Option.Some(move s)
+    if done { c.finish_stream() }
+    next
+}
+
+fn push_hex(n: u64, mut out: std.bytes.Bytes) {
+    let shift: u64 = 60
+    while shift > 0 && (n >> shift) == 0 { shift -= 4 }
+    loop {
+        let digit = ((n >> shift) & 15).to_u8()
+        out.push_byte(if digit < 10 { 48 + digit } else { 87 + digit })
+        if shift == 0 { break }
+        shift -= 4
+    }
+}
+
+// ---------- the connection loop ----------
+
+/// Reads more of a body. false: waiting for input.
+fn Conn.read_body(mut c: Conn, mut pool: Vec<Vec<u8>>, store: Store, routes: [Route]) -> bool needs { Io } fails { Refused } {
+    let .Some(inc) = std.mem.take(mut c.incoming) else { return true }
+    let dir: [u8] = store.dir
+    c.buffer(mut pool)                          // the head may have drained it
+    while !inc.decoder.done {
+        if c.start == c.end {
+            c.start = 0
+            c.end = 0
+            c.consumed = 0
+            if !c.make_room() { fail Refused.BodyTooLarge }
+            let n = c.fill()?
+            if n == -1 {
+                c.incoming = Option.Some(move inc)
+                return false
+            }
+            if n == 0 { fail Refused.Io }
+        }
+        let used = inc.decoder.feed(c.buf[c.start..c.end], dir)?
+        c.start += used
+    }
+    c.consumed = c.start
+    let Incoming { req, decoder } = move inc
+    if decoder.spool && decoder.file < 0 {
+        decoder.file = Io.open_temp(dir)        // an empty body is still a file
+        if decoder.file < 0 { fail Refused.Io }
+    }
+    c.dispatch(req, decoder.data, decoder.file, decoder.total, store, routes)
+    if decoder.file >= 0 { Io.close(decoder.file) }
+    true
+}
+
+/// Admits requests until it has to wait for one, `DEPTH` are in flight or a barrier holds the next.
+fn Conn.admit(mut c: Conn, mut pool: Vec<Vec<u8>>, cfg: Config, store: Store, routes: [Route]) needs { Io } fails { Refused } {
+    while !c.closing && c.queue.len() < DEPTH && c.stream.is_none() && c.incoming.is_none() {
+        // --sequential: nothing is admitted while a request is still waiting
+        if cfg.sequential && c.queue.len() > 0 && c.queue[c.queue.len() - 1].ready_at > 0 { break }
+        let got: Option<Request> = if c.held.is_some() {
+            std.mem.take(mut c.held)
+        } else {
+            try { c.poll_request(mut pool)? } catch {
+                Refused.TooLarge => {
+                    c.reject(Refused.TooLarge)?
+                    Option.None
+                }
+                Refused.NotImplemented => {
+                    c.reject(Refused.NotImplemented)?
+                    Option.None
+                }
+                Refused.BadRequest => {
+                    c.reject(Refused.BadRequest)?
+                    Option.None
+                }
+                e => fail e
+            }
+        }
+        let .Some(req) = move got else { break }
+        let found: Option<u64> = find_route(req, routes)
+        let upload_limit: u64 = 0
+        let route_safe = true
+        let unbounded = false
+        let streams = false
+        if found is .Some(i) {
+            upload_limit = routes[i].upload_limit
+            let m = routes[i].method
+            route_safe = m == Method.Get || m == Method.Head || m == Method.Options
+            unbounded = routes[i].unbounded
+            streams = routes[i].streams
+        }
+        let has_body = req.chunked || req.content_length > 0 || upload_limit > 0
+        let safe = !has_body && route_safe
+        if (!safe || unbounded || streams) && c.queue.len() > 0 {
+            c.held = Option.Some(move req)
+            break
+        }
+        if !req.keep_alive { c.closing = true }
+        if has_body {
+            c.start = c.consumed
+            if req.expect_continue && c.start == c.end {
+                let _ = Io.send(c.fd, b"HTTP/1.1 100 Continue\r\n\r\n")
+            }
+            c.limit = STREAM_SIZE
+            let limit: u64 = if upload_limit == 0 { MAX_BODY } else if upload_limit < UPLOAD_MAX { upload_limit } else { UPLOAD_MAX }
+            let decoder: Option<BodyDecoder> = try { Option.Some(BodyDecoder.of(req.chunked, req.content_length, limit, upload_limit > 0)?) } catch { e => Option.None }
+            let .Some(d) = move decoder else {
+                c.reject(Refused.BodyTooLarge)?
+                break
+            }
+            c.incoming = Option.Some(Incoming { req: move req, decoder: move d })
+        } else {
+            let empty = Vec.new<u8>()
+            c.dispatch(req, empty, -1, 0, store, routes)
+        }
+    }
+}
+
+/// Moves the finished answers at the front of the queue into `out`, in request order.
+fn Conn.collect(mut c: Conn) needs { Io } {
+    if c.queue.len() == 0 { return }
+    let now_ms: u64 = if c.queue[0].ready_at > 0 { Io.now_ms() } else { 0 }
+    let n: u64 = 0
+    while n < c.queue.len() && !c.closes && (c.queue[n].ready_at == 0 || c.queue[n].ready_at <= now_ms) {
+        if !c.queue[n].keep_alive { c.closes = true }
+        n += 1
+    }
+    if n == 0 { return }
+    if n == 1 && c.queue.len() == 1 {
+        let slot = c.queue.pop() ?? Slot { bytes: Vec.new<u8>(), keep_alive: true, ready_at: 0 }
+        let Slot { bytes, .. } = move slot
+        c.out = move bytes
+        c.sent = 0
+        return
+    }
+    let all = Vec.new<u8>()
+    let rest = Vec.new<Slot>()
+    let i: u64 = 0
+    for slot in move std.mem.take(mut c.queue) {
+        if i < n { all.push_bytes(slot.bytes) } else { rest.push(move slot) }
+        i += 1
+    }
+    c.queue = move rest
+    c.out = move all
+    c.sent = 0
+}
+
+fn Conn.lingers(mut c: Conn) -> Next needs { Io } {
+    let scratch = Vec.filled(4096, 0u8)
+    loop {
+        if Io.now_ms() >= c.linger_until || c.discarded >= LINGER_BYTES { return Next.Close }
+        let n = Io.recv(c.fd, mut scratch.items.slice_mut(0, 4096))
+        if n == -1 { return Next.Wait { interest: READ, deadline: c.linger_until } }
+        if n <= 0 { return Next.Close }
+        c.discarded += n.to_u64()
+    }
+}
+
+/// The server ends the connection: closing a socket with unread input would reset it and could destroy the answer, so it lingers.
+fn Conn.end_as(mut c: Conn, ending: Ending) -> Next needs { Io } {
+    let linger = ending == Ending.ServerRejected || (ending == Ending.ServerClosed && Io.has_unread(c.fd))
+    if !linger { return Next.Close }
+    Io.shutdown_write(c.fd)
+    c.lingering = true
+    c.linger_until = Io.now_ms() + LINGER_MS
+    c.lingers()
+}
+
+fn Conn.ending(c: Conn) -> Ending {
+    if c.peer_closed { Ending.ClientClosed } else if c.rejected { Ending.ServerRejected } else { Ending.ServerClosed }
+}
+
+/// Runs the connection as far as it can go without blocking.
+fn Conn.drive(mut c: Conn, mut pool: Vec<Vec<u8>>, cfg: Config, store: Store, routes: [Route]) -> Next needs { Io } fails { Refused } {
+    if c.lingering { return c.lingers() }
+    loop {
+        // (a) what is being written goes out first
+        if c.sent < c.out.len() {
+            let n = Io.send(c.fd, c.out[c.sent..c.out.len()])
+            if n == -2 { fail Refused.Io }
+            if n == -1 { return Next.Wait { interest: WRITE, deadline: 0 } }
+            c.sent += n.to_u64()
+            continue
+        }
+        if c.closes && c.stream.is_none() { return c.end_as(c.ending()) }
+        // (b) a streamed body
+        if c.stream.is_some() {
+            if c.stream_piece()? is .Some(next) { return move next }
+            continue
+        }
+        // (c) the completed answers, as one write
+        c.collect()
+        if c.sent < c.out.len() { continue }
+        // (d) a body being read
+        if c.incoming.is_some() {
+            try {
+                if !c.read_body(mut pool, store, routes)? { return Next.Wait { interest: READ, deadline: 0 } }
+            } catch {
+                Refused.BodyTooLarge => {
+                    c.reject(Refused.BodyTooLarge)?
+                }
+                Refused.BadBody => {
+                    c.reject(Refused.BadBody)?
+                }
+                e => fail e
+            }
+            continue
+        }
+        // (e) new requests
+        c.admit(mut pool, cfg, store, routes)?
+        c.release_if_drained(mut pool)
+        if c.stream.is_some() || c.incoming.is_some() || c.sent < c.out.len() { continue }
+        // (f) finished, or wait for input or for a waiting request
+        if c.queue.len() > 0 && (c.queue[0].ready_at == 0 || c.queue[0].ready_at <= Io.now_ms()) { continue }
+        if c.queue.len() == 0 && c.closing { return c.end_as(c.ending()) }
+        let deadline: u64 = if c.queue.len() > 0 { c.queue[0].ready_at } else { 0 }
+        let blocked = c.closing || c.queue.len() >= DEPTH || c.held.is_some() || (cfg.sequential && c.queue.len() > 0)
+        return Next.Wait { interest: if blocked { 0u32 } else { READ }, deadline }
+    }
+}
+
+// ---------- the worker ----------
+
+@derive(Copy)
+struct Timer { at: u64, fd: i32, serial: u64 }
+
+struct Worker {
+    ep: i32,
+    conns: Vec<Option<Conn>>,   // by descriptor
+    pool: Vec<Vec<u8>>,
+    timers: Vec<Timer>,
+    again: Vec<i32>,            // connections that yielded
+    serial: u64,
+}
+
+fn Worker.drop_conn(mut w: Worker, move c: Conn) needs { Io } {
+    if c.stream is .Some(s) {
+        let source = s.source
+        if source is .File { fd, .. } { Io.close(fd) }
+    }
+    if c.incoming is .Some(inc) {
+        if inc.decoder.file >= 0 { Io.close(inc.decoder.file) }
+    }
+    Io.close(c.fd)
+}
+
+fn Worker.run(mut w: Worker, fd: i32, cfg: Config, store: Store, routes: [Route]) needs { Io } {
+    let slot = fd.to_u64()
+    let .Some(c) = std.mem.take(mut w.conns[slot]) else { return }
+    let next: Next = try { c.drive(mut w.pool, cfg, store, routes)? } catch {
+        e => {
+            Io.log(b"connection failed (I/O error)\n")
+            Next.Close
+        }
+    }
+    match next {
+        .Close => {
+            w.drop_conn(move c)
+            return
+        }
+        .Again => w.again.push(fd),
+        .Wait { interest, deadline } => {
+            if interest != c.interest {
+                Io.poll_set(w.ep, fd, interest, false)
+                c.interest = interest
+            }
+            if deadline > 0 { w.timers.push(Timer { at: deadline, fd, serial: c.serial }) }
+        }
+    }
+    w.conns[slot] = Option.Some(move c)
+}
+
+fn Worker.accept_all(mut w: Worker, lfd: i32) needs { Io } {
+    loop {
+        let fd = Io.accept(lfd)
+        if fd < 0 { break }
+        let slot = fd.to_u64()
+        while w.conns.len() <= slot { w.conns.push(Option.None) }
+        w.serial += 1
+        w.conns[slot] = Option.Some(Conn.new(fd, w.serial))
+        Io.poll_set(w.ep, fd, READ, true)
+    }
+}
+
+/// Runs the connections whose timers are due; returns how long the next wait may be.
+fn Worker.expire(mut w: Worker, cfg: Config, store: Store, routes: [Route]) -> i32 needs { Io } {
+    if w.again.len() > 0 { return 0 }
+    if w.timers.len() == 0 { return -1 }
+    let now_ms = Io.now_ms()
+    let due = Vec.new<Timer>()
+    let later = Vec.new<Timer>()
+    for t in move std.mem.take(mut w.timers) {
+        if t.at <= now_ms { due.push(t) } else { later.push(t) }
+    }
+    w.timers = move later
+    for t in due {
+        let live = if w.conns[t.fd.to_u64()] is .Some(c) { c.serial == t.serial } else { false }
+        if live { w.run(t.fd, cfg, store, routes) }
+    }
+    if w.again.len() > 0 { return 0 }
+    let first: u64 = std.u64.MAX
+    for t in w.timers {
+        if t.at < first { first = t.at }
+    }
+    if first == std.u64.MAX { return -1 }
+    let after = Io.now_ms()
+    if first <= after { 0 } else { (first - after).to_i32() }
+}
+
+fn serve(core: u64, cfg: Config, store: Store) needs { Io } {
+    Io.pin(core)
+    let lfd = Io.listen(cfg.port)
+    if lfd < 0 {
+        Io.log(b"cannot listen\n")
+        Io.quit(1)
+    }
+    let routes = build_routes()
+    let w = Worker { ep: Io.poll_new(), conns: Vec.new<Option<Conn>>(), pool: Vec.new<Vec<u8>>(), timers: Vec.new<Timer>(), again: Vec.new<i32>(), serial: 0 }
+    Io.poll_set(w.ep, lfd, READ, true)
+    let events = Vec.filled(256, 0u64)
+    while true {
+        let timeout = w.expire(cfg, store, routes)
+        let n = Io.poll_wait(w.ep, mut events.items.slice_mut(0, 256), timeout)
+        let yielded = std.mem.take(mut w.again)
+        for i in 0..n {
+            let fd = (events[i] >> 8).to_i32()
+            if fd == lfd {
+                w.accept_all(lfd)
+                continue
+            }
+            let slot = fd.to_u64()
+            if (events[i] & 4) != 0 {
+                // an error or hang-up with nothing asked for would be reported for ever: the connection is over
+                let idle = if w.conns[slot] is .Some(c) { c.interest == 0 } else { false }
+                if idle {
+                    if std.mem.take(mut w.conns[slot]) is .Some(c) { w.drop_conn(move c) }
+                    continue
+                }
+            }
+            w.run(fd, cfg, store, routes)
+        }
+        for fd in yielded { w.run(fd, cfg, store, routes) }
+    }
+}
+
+fn Store.share(store: Store) -> Store {
+    Store { kv: store.kv.share(), counters: store.counters.share(), users: store.users.share(), dir: store.dir.clone() }
+}
+
+fn Store.release(move store: Store) {
+    let Store { kv, counters, users, .. } = move store
+    std.sync.Shared.release_mutex(move kv)
+    std.sync.Shared.release_mutex(move counters)
+    std.sync.Shared.release_mutex(move users)
+}
+
+/// Worker `core` on this thread, after forking the ones above it: `workers` threads in all.
+fn start_workers(core: u64, cfg: Config, store: Store) needs { Io, std.tasks.Tasks } {
+    if core + 1 >= cfg.workers {
+        serve(core, cfg, store)
+        return
+    }
+    scope {
+        let job = fork {
+            let mine = store.share()
+            serve(core, cfg, mine)
+            mine.release()
+        }
+        start_workers(core + 1, cfg, store)
+        let _ = std.tasks.Task.join(move job)
+    }
+}
+
+fn flag(arg: str, name: str) -> Option<str> {
+    if arg.starts_with(name) { Option.Some(arg[name.len()..arg.len()].clone()) } else { Option.None }
+}
+
+pub fn main() needs { std.sys.Env } fails { std.Malformed, std.Overflow } {
+    let cfg = Config { port: 8080, workers: 1, uploads: "/var/tmp", sequential: false }
+    let args = std.os.args()
+    for arg in args {
+        if flag(arg, "--port=") is .Some(v) { cfg.port = std.num.parse_u64(v)?.to_u32().to_u16() }
+        if flag(arg, "--workers=") is .Some(v) { cfg.workers = std.num.parse_u64(v)? }
+        if flag(arg, "--uploads=") is .Some(v) { cfg.uploads = v.clone() }
+        if arg == "--sequential" { cfg.sequential = true }
+    }
+    if cfg.workers == 0 { return }
+    provide { Io, std.tasks.Tasks = std.tasks.PoolTasks } {
+        Io.init(cfg.workers)
+        let store = Store {
+            kv: std.sync.Shared.new_mutex(Map.new<Vec<u8>, Vec<u8>>()),
+            counters: std.sync.Shared.new_mutex(Counters { requests: 0, writes: 0 }),
+            users: std.sync.Shared.new_mutex(Users { by_id: Map.new<u64, Vec<u8>>(), next_id: 1 }),
+            dir: cfg.uploads.clone(),
+        }
+        start_workers(0, cfg, store)
+        store.release()
+    }
+}

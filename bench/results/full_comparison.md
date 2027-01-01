@@ -1,6 +1,6 @@
 # Full comparison: Gort, Goose, Blood, Rust, Go, C++ and Java 25
 
-Current gortc, rerun after the last commit (typed chunk arenas, array-header pool, size-class pool for string data and array runs, `region struct`). One machine, servers and programs pinned to cores, medians. [Blood](https://github.com/anomalyco/blood) 0.0.28 (pre-alpha, clang 19, default release build: overflow checks on, CPU `x86-64-v3`) was added on 2026-12-30, and both tables were rerun then with gortc at `a85b0b2`; the other languages' binary-trees binaries are the earlier builds. Reproduce with `bench/goose/others/blood/build.sh` then `bench/goose/others/run_all.sh` (binary-trees) and `bench/run_http_mid_cmp.sh` (HTTP).
+Current gortc, rerun after the last commit (typed chunk arenas, array-header pool, size-class pool for string data and array runs, `region struct`). One machine, servers and programs pinned to cores, medians. [Blood](https://github.com/anomalyco/blood) 0.0.28 (pre-alpha, clang 19, default release build: overflow checks on, CPU `x86-64-v3`) was added on 2026-12-30, and both tables were rerun then with gortc at `a85b0b2`; the other languages' binary-trees binaries are the earlier builds. The HTTP table was rerun on 2027-01-01 with the full Blood port. Reproduce with `bench/goose/others/blood/build.sh` then `bench/goose/others/run_all.sh` (binary-trees) and `bench/run_http_mid_cmp.sh` (HTTP).
 
 ## Binary-trees, depth 17 (one core, median of 7, output identical for every variant)
 
@@ -43,19 +43,26 @@ Blood checks arithmetic for overflow by default; with `@overflow(wrap)` on `fib`
 
 ## HTTP server, `gort/http-mid` against Go, Rust, Blood and Java 25 (four workers, median of 5)
 
-| client / route | Gort | Go | Rust | Blood | Java 256m | Java 512m | Java 1g |
+| route | Gort | Go | Rust | Blood | Java 256m | Java 512m | Java 1g |
 |---|---|---|---|---|---|---|---|
-| `ab -k -c 64` /health | 246385 (235058-250385) | 250987 (249505-252793) | 243734 (241657-244271) | 49522 (49255-49865) | 219834 (215361-221415) | 220164 (216854-223724) | 220171 (216888-221862) |
-| `ab -k -c 64` /kv/a | 239981 (233887-249557) | 253474 (251406-254736) | 245453 (240946-246056) | 49210 (49149-49938) | 228822 (227603-229883) | 229265 (227902-232975) | 230030 (228283-232697) |
-| 4-thread loadgen, GET / | 832368 (831328-835994) | 512516 (505976-516039) | 759611 (756785-761144) | 1014569 (1012067-1015082) | 474900 (470726-479641) | 475186 (470907-479841) | 472442 (462480-475002) |
-| p50 / p99 latency, loadgen (us) | 76 / 103 | 93 / 521 | 82 / 142 | 58 / 140 | 129 / 196 | 130 / 194 | 131 / 194 |
-| peak resident memory (MB, median) | 3 | 17 | 5 | 3 | 261 | 413 | 727 |
+| GET /health | 837603 (831431-844278) | 518544 (517120-521876) | 784624 (778359-790000) | 925361 (920335-928318) | 477120 (476196-482356) | 477961 (473874-480587) | 471189 (468263-480872) |
+| GET /kv/a | 775150 (773593-778854) | 512931 (510556-514195) | 774687 (769596-780961) | 897770 (895603-903701) | 480106 (473016-481131) | 476440 (471243-482303) | 476413 (470763-483023) |
+| GET / | 859243 (854895-860239) | 523532 (515799-524438) | 784611 (769067-791782) | 930394 (929275-933968) | 484652 (483173-491763) | 486059 (478458-493184) | 482737 (478805-492424) |
+| p50 / p99 latency, GET /health (us) | 76 / 94 | 91 / 505 | 79 / 139 | 68 / 169 | 128 / 212 | 129 / 191 | 130 / 193 |
+| p50 / p99 latency, GET /kv/a (us) | 80 / 110 | 92 / 517 | 80 / 140 | 64 / 160 | 128 / 194 | 129 / 193 | 130 / 162 |
+| p50 / p99 latency, GET / (us) | 73 / 105 | 91 / 503 | 78 / 139 | 62 / 162 | 127 / 192 | 127 / 163 | 128 / 154 |
+| peak resident memory (MB, median) | 3 | 17 | 5 | 3 | 256 | 413 | 723 |
 
-Sources: Gort [`gort/http-mid`](../../gort/http-mid/) (built by gortc), Go [`main.go`](../httpmid/go/main.go), Rust (hyper + Tokio) [`main.rs`](../httpmid/rust/src/main.rs), Blood (`pkg/http`) [`main.blood`](../httpmid/blood/main.blood), Java 25 [`HttpMid.java`](../httpmid/java/HttpMid.java); load generator [`loadgen.c`](../http/loadgen.c); driver [`run_http_mid_cmp.sh`](../run_http_mid_cmp.sh). Full output: [`http_mid_cmp_blood.md`](http_mid_cmp_blood.md).
+All three routes are HTTP/1.1 keep-alive, 64 connections, from the same four-thread client. Earlier versions of this table used `ab -k` for `/health` and `/kv/a`, which speaks HTTP/1.0 and topped out near 250,000 requests per second on one thread.
 
-**Blood's `ab` rows are not comparable.** `ab -k` speaks HTTP/1.0, and Blood's server does not keep an HTTP/1.0 connection open when asked, so those rows time a new connection for every request. The loadgen row uses keep-alive on every server. For the other servers the `ab` rows are a single-threaded client ceiling and do not separate them.
+Sources: Gort [`gort/http-mid`](../../gort/http-mid/) (built by gortc), Go [`main.go`](../httpmid/go/main.go), Rust (hyper + Tokio) [`main.rs`](../httpmid/rust/src/main.rs), Blood [`httpmid/blood`](../httpmid/blood/), Java 25 [`HttpMid.java`](../httpmid/java/HttpMid.java); load generator [`loadgen.c`](../http/loadgen.c); driver [`run_http_mid_cmp.sh`](../run_http_mid_cmp.sh). Full output: [`http_mid_cmp_blood.md`](http_mid_cmp_blood.md).
 
-The Blood server uses the package's low-level `Handler` with one reactor per worker, and a mutex around the map because Blood's standard library has no read-write lock (`GET /` takes no lock). It listens on `127.0.0.1` only.
+**The Blood server is a port of all of `http-mid`**, not only the benchmarked routes: the same parser, route table, handlers, request and write counters, uploads, ranges, streams, pipelining (`--sequential` too) and `--workers` with one pinned thread each. It passes `gort/http-mid/test.sh` as Gort does (139 checks, 122 with `--sequential`): `HTTPMID_BIN=<the Blood program> gort/http-mid/test.sh`. System calls are in a small C file ([`io.c`](../httpmid/blood/io.c)), as Gort's are in its runtime. It differs in two ways:
+
+- Blood has no green threads, so a connection is a state machine on its worker's poll loop, where Gort gives it a vthread and may spawn one for a pipelined request. The load generator here sends one request at a time per connection, so nothing is spawned in Gort either.
+- Blood's standard library has no read-write lock, so the shared maps and counters are behind mutexes.
+
+Both servers take a lock and count every request, including `GET /`. The Go, Rust and Java servers do not count requests. An earlier Blood server on the `pkg/http` library, with only `/`, `/health` and `/kv` and no counter, reached 1.01 million requests per second on `GET /`.
 
 ## Other sources
 
@@ -65,6 +72,6 @@ The Blood server uses the package's low-level `Handler` with one reactor per wor
 
 ## Caveats
 
-- Go, Rust, Blood and Java implement only the benchmarked HTTP routes, which favours them against `http-mid`'s full feature set.
+- Go, Rust and Java implement only the benchmarked HTTP routes, which favours them against `http-mid`'s full feature set. Blood implements the full set.
 - The C++, Rust and Goose binary-trees are Goose's own sources (depth set to 17); the Go, Java and Blood ones are new. The Gort arena and region rows free a whole tree by contract: nothing outside may point into it and its type has no destructor.
 - Java's young generation is a bump allocator, which is why its object version beats malloc-per-node code, at 130-335 MB.

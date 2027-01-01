@@ -1,0 +1,572 @@
+/// response.gort, store.gort and router.gort: what a handler returns, the state every worker shares, the route table and the handlers.
+namespace httpmid
+
+// ---------- replies ----------
+
+/// Where a reply's body comes from: `body`, a range of an open file (sendfile), or `count` lines, one chunk each, `delay` ms apart.
+@derive(Copy)
+enum Source { Memory, File { fd: i32, offset: u64, length: u64 }, Lines { count: u64, delay: u64 } }
+
+struct Reply {
+    status: u16,
+    content_type: Vec<u8>,
+    headers: std.bytes.Bytes,
+    body: Vec<u8>,
+    source: Source,
+}
+
+fn reason(code: u16) -> str {
+    match code {
+        200 => "OK",
+        201 => "Created",
+        204 => "No Content",
+        301 => "Moved Permanently",
+        302 => "Found",
+        303 => "See Other",
+        307 => "Temporary Redirect",
+        206 => "Partial Content",
+        308 => "Permanent Redirect",
+        400 => "Bad Request",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
+        416 => "Range Not Satisfiable",
+        431 => "Request Header Fields Too Large",
+        500 => "Internal Server Error",
+        501 => "Not Implemented",
+        _ => "Other",
+    }
+}
+
+fn reply_bytes(status: u16, content_type: [u8], move body: Vec<u8>) -> Reply {
+    Reply { status, content_type: content_type.to_vec(), headers: std.bytes.Bytes.new(), body: move body, source: Source.Memory }
+}
+
+fn reply(status: u16, body: str) -> Reply {
+    let b: [u8] = body
+    reply_bytes(status, b"text/plain", b.to_vec())
+}
+
+fn Reply.with(move r: Reply, name: str, value: [u8]) -> Reply {
+    r.headers.push_str(name)
+    r.headers.push_str(": ")
+    r.headers.push_bytes(value)
+    r.headers.push_str("\r\n")
+    r
+}
+
+fn Reply.is_stream(r: Reply) -> bool {
+    let s = r.source
+    match s {
+        .Memory => false,
+        _ => true,
+    }
+}
+
+/// The status line and headers, ending in the blank line. A 204 has neither a body nor a Content-Length.
+fn render_head(r: Reply, keep_alive: bool, http10: bool, chunked: bool, mut out: std.bytes.Bytes) {
+    out.push_str("HTTP/1.1 ")
+    out.push_u64(r.status.to_u64())
+    out.push_byte(32)
+    out.push_str(reason(r.status))
+    out.push_str("\r\n")
+    if r.status != 204 {
+        out.push_str("Content-Type: ")
+        out.push_bytes(r.content_type)
+        out.push_str("\r\n")
+        if chunked {
+            out.push_str("Transfer-Encoding: chunked\r\n")
+        } else {
+            let source = r.source
+            match source {
+                .Memory => {
+                    out.push_str("Content-Length: ")
+                    out.push_u64(r.body.len())
+                    out.push_str("\r\n")
+                }
+                .File { length, .. } => {
+                    out.push_str("Content-Length: ")
+                    out.push_u64(length)
+                    out.push_str("\r\n")
+                }
+                .Lines { .. } => {}
+            }
+        }
+    }
+    out.push_bytes(r.headers.view_of())
+    if keep_alive {
+        if http10 { out.push_str("Connection: keep-alive\r\n") }
+    } else {
+        out.push_str("Connection: close\r\n")
+    }
+    out.push_str("\r\n")
+}
+
+/// A reply that is not streamed, as the bytes to send. `with_body` false is for HEAD.
+fn render(move r: Reply, keep_alive: bool, http10: bool, with_body: bool) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    render_head(r, keep_alive, http10, false, mut out)
+    if with_body && r.status != 204 { out.push_bytes(r.body) }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn hex_digit(n: u8) -> u8 { if n < 10 { 48 + n } else { 55 + n } }
+
+fn percent_encode(b: [u8]) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    for i in 0..b.len() {
+        let c = b[i]
+        if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == '-' || c == '.' || c == '_' || c == '~' {
+            out.push(c)
+        } else {
+            out.push('%')
+            out.push(hex_digit(c / 16))
+            out.push(hex_digit(c % 16))
+        }
+    }
+    out
+}
+
+fn location(prefix: str, name: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str(prefix)
+    let encoded = percent_encode(name)
+    out.push_bytes(encoded)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+// ---------- the store ----------
+
+struct Counters { requests: u64, writes: u64 }
+
+struct Users { by_id: Map<u64, Vec<u8>>, next_id: u64 }
+
+/// One worker's handles on the shared state. std has no RwLock, so each of Gort's shared objects is behind a mutex.
+struct Store {
+    kv: std.sync.Shared<std.sync.Mutex<Map<Vec<u8>, Vec<u8>>>>,
+    counters: std.sync.Shared<std.sync.Mutex<Counters>>,
+    users: std.sync.Shared<std.sync.Mutex<Users>>,
+    dir: str,
+}
+
+fn Store.count_write(store: Store) {
+    std.sync.Shared.with_mutex(store.counters, { mut c => c.writes += 1 })
+}
+
+// ---------- the table ----------
+
+@derive(Copy)
+enum Action { Hello, Health, Echo, KvGet, KvPut, KvDelete, Greet, Boom, FilePut, FileGet, FileDelete, UserCreate, UserGet, Sleep, Spin, Stats, Stream }
+
+struct Route {
+    method: Method,
+    pattern: str,
+    action: Action,
+    upload_limit: u64 = 0,      // above 0: the body is spooled to a file under this limit
+    unbounded: bool = false,    // may run long without parking: runs alone
+    streams: bool = false,      // the answer is streamed: a barrier
+}
+
+fn build_routes() -> Vec<Route> {
+    let r = Vec.new<Route>()
+    r.push(Route { method: .Get, pattern: "/", action: .Hello })
+    r.push(Route { method: .Get, pattern: "/health", action: .Health })
+    r.push(Route { method: .Post, pattern: "/echo", action: .Echo })
+    r.push(Route { method: .Get, pattern: "/kv/:key", action: .KvGet })
+    r.push(Route { method: .Put, pattern: "/kv/:key", action: .KvPut })
+    r.push(Route { method: .Delete, pattern: "/kv/:key", action: .KvDelete })
+    r.push(Route { method: .Get, pattern: "/hello/:name", action: .Greet })
+    r.push(Route { method: .Get, pattern: "/boom", action: .Boom })
+    r.push(Route { method: .Put, pattern: "/files/:name", action: .FilePut, upload_limit: 67108864 })
+    r.push(Route { method: .Get, pattern: "/files/:name", action: .FileGet, streams: true })
+    r.push(Route { method: .Delete, pattern: "/files/:name", action: .FileDelete })
+    r.push(Route { method: .Post, pattern: "/users", action: .UserCreate })
+    r.push(Route { method: .Get, pattern: "/users/:id", action: .UserGet })
+    r.push(Route { method: .Get, pattern: "/sleep/:ms", action: .Sleep })
+    r.push(Route { method: .Get, pattern: "/spin/:ms", action: .Spin, unbounded: true })
+    r.push(Route { method: .Get, pattern: "/stats", action: .Stats })
+    r.push(Route { method: .Get, pattern: "/stream/:n", action: .Stream, streams: true })
+    r
+}
+
+/// The first route that matches the request's path and method (HEAD matches a GET route).
+fn find_route(req: Request, routes: [Route]) -> Option<u64> {
+    let head = req.method == Method.Head
+    for i in 0..routes.len() {
+        let pattern: [u8] = routes[i].pattern
+        if pattern_matches(pattern, req.path) && (req.method == routes[i].method || (head && routes[i].method == Method.Get)) {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+fn no_route(req: Request, routes: [Route]) -> Reply {
+    let allow = std.bytes.Bytes.new()
+    for i in 0..routes.len() {
+        let pattern: [u8] = routes[i].pattern
+        if pattern_matches(pattern, req.path) {
+            if allow.len() > 0 { allow.push_str(", ") }
+            allow.push_str(routes[i].method.name())
+            if routes[i].method == Method.Get { allow.push_str(", HEAD") }
+        }
+    }
+    if allow.len() == 0 { return reply(404, "not found\n") }
+    allow.push_str(", OPTIONS")
+    if req.method == Method.Options { return reply(204, "").with("Allow", allow.view_of()) }
+    reply(405, "method not allowed\n").with("Allow", allow.view_of())
+}
+
+// ---------- handlers ----------
+
+struct Boom {}
+
+/// What a handler answers: a reply now, or one that is ready after a wait (what `sleep` is to a vthread).
+struct Outcome { reply: Reply, wait_ms: u64 }
+
+fn now(move r: Reply) -> Outcome { Outcome { reply: move r, wait_ms: 0 } }
+
+fn number_text(prefix: str, n: u64, suffix: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str(prefix)
+    out.push_u64(n)
+    out.push_str(suffix)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn millis_param(pattern: [u8], path: [u8], name: [u8]) -> u64 {
+    let v: Vec<u8> = param(pattern, path, name) ?? Vec.new<u8>()
+    let n: u64 = parse_size(v) ?? 0
+    if n > 5000 { 5000 } else { n }
+}
+
+fn valid_file_name(b: [u8]) -> bool {
+    if b.len() == 0 || b.len() > 200 || b[0] == '.' { return false }
+    for i in 0..b.len() {
+        if b[i] == '/' || b[i] < 32 || b[i] == 127 { return false }
+    }
+    true
+}
+
+fn file_path(dir: str, name: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str(dir)
+    out.push_byte('/')
+    out.push_bytes(name)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn content_type_for(b: [u8]) -> str {
+    let dot = b.len()
+    for i in 0..b.len() {
+        if b[i] == '.' { dot = i }
+    }
+    if dot >= b.len() { return "application/octet-stream" }
+    let ext: [u8] = b[dot + 1..b.len()]
+    if eq_ignore_case(ext, b"txt") { return "text/plain" }
+    if eq_ignore_case(ext, b"html") || eq_ignore_case(ext, b"htm") { return "text/html" }
+    if eq_ignore_case(ext, b"css") { return "text/css" }
+    if eq_ignore_case(ext, b"js") { return "text/javascript" }
+    if eq_ignore_case(ext, b"json") { return "application/json" }
+    if eq_ignore_case(ext, b"png") { return "image/png" }
+    if eq_ignore_case(ext, b"jpg") || eq_ignore_case(ext, b"jpeg") { return "image/jpeg" }
+    if eq_ignore_case(ext, b"gif") { return "image/gif" }
+    if eq_ignore_case(ext, b"svg") { return "image/svg+xml" }
+    if eq_ignore_case(ext, b"pdf") { return "application/pdf" }
+    "application/octet-stream"
+}
+
+struct ByteRange { start: u64, end: u64, ok: bool }
+
+fn parse_range(h: [u8], size: u64) -> Option<ByteRange> {
+    if h.len() < 7 || !eq_ignore_case(h[0..6], b"bytes=") { return Option.None }
+    let spec: [u8] = h[6..h.len()]
+    if index_of(spec, ',', 0) < spec.len() { return Option.None }
+    let dash = index_of(spec, '-', 0)
+    if dash >= spec.len() { return Option.None }
+    let first: [u8] = spec[0..dash]
+    let last: [u8] = spec[dash + 1..spec.len()]
+    if first.len() == 0 {
+        let .Some(n) = parse_size(last) else { return Option.None }
+        if n == 0 || size == 0 { return Option.Some(ByteRange { start: 0, end: 0, ok: false }) }
+        let from = if n >= size { 0 } else { size - n }
+        return Option.Some(ByteRange { start: from, end: size - 1, ok: true })
+    }
+    let .Some(start) = parse_size(first) else { return Option.None }
+    let end: u64 = if size == 0 { 0 } else { size - 1 }
+    if last.len() > 0 {
+        let .Some(e) = parse_size(last) else { return Option.None }
+        if e < start { return Option.None }
+        if e < end { end = e }
+    }
+    if start >= size { return Option.Some(ByteRange { start: 0, end: 0, ok: false }) }
+    Option.Some(ByteRange { start, end, ok: true })
+}
+
+fn file_get(req: Request, name: [u8], dir: str) -> Reply needs { Io } fails { Boom } {
+    if !valid_file_name(name) { return reply(400, "bad file name\n") }
+    let path = file_path(dir, name)
+    let fd = Io.open_read(path)
+    if fd == -1 { return reply(404, "no such file\n") }
+    if fd < 0 { fail Boom {} }
+    let size = Io.size(fd)
+    let kind: [u8] = content_type_for(name)
+    let range: Option<ByteRange> = if req.header(b"range") is .Some(wanted) { parse_range(wanted, size) } else { Option.None }
+    let r = reply_bytes(200, kind, Vec.new<u8>())
+    if range is .Some(span) {
+        if !span.ok {
+            Io.close(fd)
+            return reply(416, "range not satisfiable\n").with("Content-Range", number_text("bytes */", size, ""))
+        }
+        r.status = 206
+        r.source = Source.File { fd, offset: span.start, length: span.end - span.start + 1 }
+        let text = std.bytes.Bytes.new()
+        text.push_str("bytes ")
+        text.push_u64(span.start)
+        text.push_byte('-')
+        text.push_u64(span.end)
+        text.push_byte('/')
+        text.push_u64(size)
+        return r.with("Content-Range", text.view_of()).with("Accept-Ranges", b"bytes")
+    }
+    r.source = Source.File { fd, offset: 0, length: size }
+    r.with("Accept-Ranges", b"bytes")
+}
+
+// ---------- users: JSON in, JSON out ----------
+
+@derive(std.Json)
+struct User { name: str, email: Option<str>, age: Option<u16> }
+
+fn json_quote(s: str, mut out: std.bytes.Bytes) {
+    let b: [u8] = s
+    out.push_byte('"')
+    for i in 0..b.len() {
+        let c = b[i]
+        if c == '"' || c == '\\' {
+            out.push_byte('\\')
+            out.push_byte(c)
+        } else if c == 10 {
+            out.push_str("\\n")
+        } else if c == 13 {
+            out.push_str("\\r")
+        } else if c == 9 {
+            out.push_str("\\t")
+        } else if c < 32 {
+            out.push_str("\\u00")
+            out.push_byte(hex_digit(c / 16))
+            out.push_byte(hex_digit(c % 16))
+        } else {
+            out.push_byte(c)
+        }
+    }
+    out.push_byte('"')
+}
+
+fn user_json(id: u64, u: User) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"id\":")
+    out.push_u64(id)
+    out.push_str(",\"name\":")
+    json_quote(u.name, mut out)
+    if u.email is .Some(email) {
+        out.push_str(",\"email\":")
+        json_quote(email, mut out)
+    }
+    if u.age is .Some(age) {
+        out.push_str(",\"age\":")
+        out.push_u64(age.to_u64())
+    }
+    out.push_str("}\n")
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Gort's JsonLimits: nesting at most 8 deep.
+fn nested_too_deep(b: [u8]) -> bool {
+    let depth: u64 = 0
+    let quoted = false
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if quoted {
+            if c == '\\' { i += 1 } else if c == '"' { quoted = false }
+        } else if c == '"' {
+            quoted = true
+        } else if c == '[' || c == '{' {
+            depth += 1
+            if depth > 8 { return true }
+        } else if (c == ']' || c == '}') && depth > 0 {
+            depth -= 1
+        }
+        i += 1
+    }
+    false
+}
+
+fn user_create(req: Request, body: [u8], store: Store) -> Reply {
+    let ctype: Vec<u8> = req.header(b"content-type") ?? Vec.new<u8>()
+    if !(ctype.len() >= 16 && std.bytes.eq(ctype[0..16], b"application/json")) { return reply(415, "send application/json\n") }
+    if nested_too_deep(body) { return reply(400, "invalid JSON: nested too deeply\n") }
+    let parsed: Option<User> = try { Option.Some(std.json.decode_bytes<User>(body)?) } catch { e => Option.None }
+    let .Some(user) = move parsed else { return reply(400, "invalid JSON: not a user\n") }
+    if user.name.len() > 256 || (user.email is .Some(m) && m.len() > 256) { return reply(400, "invalid JSON: string too long\n") }
+    if user.name.len() == 0 { return reply(400, "a user needs a name\n") }
+    let id: u64 = std.sync.Shared.with_mutex(store.users, { mut u =>
+        let id = u.next_id
+        u.next_id += 1
+        u.by_id.insert(id, user_json(id, user))
+        id
+    })
+    reply_bytes(201, b"application/json", user_json(id, user)).with("Location", number_text("/users/", id, ""))
+}
+
+// ---------- dispatch ----------
+
+fn run_action(action: Action, pattern: [u8], req: Request, body: [u8], upload: i32, upload_len: u64, store: Store) -> Outcome needs { Io } fails { Boom } {
+    match action {
+        .Hello => now(reply(200, "hello\n")),
+        .Health => now(reply(200, "ok\n")),
+        .Echo => {
+            let kind: Vec<u8> = req.header(b"content-type") ?? b"application/octet-stream".to_vec()
+            now(reply_bytes(200, kind, body.to_vec()))
+        }
+        .KvGet => {
+            let key: Vec<u8> = param(pattern, req.path, b"key") ?? Vec.new<u8>()
+            let found: Option<Vec<u8>> = std.sync.Shared.with_mutex(store.kv, { kv => kv.lookup(key) })
+            if found is .Some(v) {
+                let out = v.clone()
+                out.push(10)
+                now(reply_bytes(200, b"text/plain", move out))
+            } else {
+                now(reply(404, "no such key\n"))
+            }
+        }
+        .KvPut => {
+            let key: Vec<u8> = param(pattern, req.path, b"key") ?? Vec.new<u8>()
+            if key.len() == 0 { return now(reply(400, "empty key\n")) }
+            let existed: bool = std.sync.Shared.with_mutex(store.kv, { mut kv =>
+                let had = kv.contains(key)
+                kv.insert(key.clone(), body.to_vec())
+                had
+            })
+            store.count_write()
+            if existed {
+                now(reply(200, "replaced\n"))
+            } else {
+                now(reply(201, "created\n").with("Location", location("/kv/", key)))
+            }
+        }
+        .KvDelete => {
+            let key: Vec<u8> = param(pattern, req.path, b"key") ?? Vec.new<u8>()
+            let existed: bool = std.sync.Shared.with_mutex(store.kv, { mut kv => kv.remove(key).is_some() })
+            if !existed { return now(reply(404, "no such key\n")) }
+            store.count_write()
+            now(reply(204, ""))
+        }
+        .Greet => {
+            let name: Vec<u8> = param(pattern, req.path, b"name") ?? Vec.new<u8>()
+            let shout: Option<Vec<u8>> = query_get(req.query, b"shout")
+            let loud = if shout is .Some(s) { !std.bytes.eq(s, b"0") } else { false }
+            let out = std.bytes.Bytes.new()
+            out.push_str("hello, ")
+            out.push_bytes(name)
+            if loud { out.push_byte('!') }
+            out.push_byte(10)
+            now(reply_bytes(200, b"text/plain", std.bytes.Bytes.into_vec(move out)))
+        }
+        .Boom => {
+            if query_get(req.query, b"ok").is_some() { return now(reply(200, "fine\n")) }
+            fail Boom {}
+        }
+        .FilePut => {
+            let name: Vec<u8> = param(pattern, req.path, b"name") ?? Vec.new<u8>()
+            if !valid_file_name(name) { return now(reply(400, "bad file name\n")) }
+            let path = file_path(store.dir, name)
+            let old = Io.open_read(path)
+            let existed = old >= 0
+            if existed { Io.close(old) }
+            if !Io.link_as(upload, path) { fail Boom {} }
+            store.count_write()
+            if existed {
+                now(reply_bytes(200, b"text/plain", number_text("replaced ", upload_len, " bytes\n")))
+            } else {
+                let r = reply_bytes(201, b"text/plain", number_text("stored ", upload_len, " bytes\n"))
+                now(r.with("Location", location("/files/", name)))
+            }
+        }
+        .FileGet => {
+            let name: Vec<u8> = param(pattern, req.path, b"name") ?? Vec.new<u8>()
+            now(file_get(req, name, store.dir)?)
+        }
+        .FileDelete => {
+            let name: Vec<u8> = param(pattern, req.path, b"name") ?? Vec.new<u8>()
+            if !valid_file_name(name) { return now(reply(400, "bad file name\n")) }
+            if !Io.unlink(file_path(store.dir, name)) { return now(reply(404, "no such file\n")) }
+            store.count_write()
+            now(reply(204, ""))
+        }
+        .UserCreate => now(user_create(req, body, store)),
+        .UserGet => {
+            let text: Vec<u8> = param(pattern, req.path, b"id") ?? Vec.new<u8>()
+            let .Some(id) = parse_size(text) else { return now(reply(404, "no such user\n")) }
+            let found: Option<Vec<u8>> = std.sync.Shared.with_mutex(store.users, { u => u.by_id.lookup(id) })
+            if found is .Some(json) {
+                now(reply_bytes(200, b"application/json", json.clone()))
+            } else {
+                now(reply(404, "no such user\n"))
+            }
+        }
+        .Sleep => {
+            let ms = millis_param(pattern, req.path, b"ms")
+            Outcome { reply: reply_bytes(200, b"text/plain", number_text("slept ", ms, "\n")), wait_ms: ms }
+        }
+        .Spin => {
+            let ms = millis_param(pattern, req.path, b"ms")
+            let started = Io.now_ms()
+            while Io.now_ms() - started < ms {}
+            now(reply_bytes(200, b"text/plain", number_text("spun ", ms, "\n")))
+        }
+        .Stats => {
+            let keys: u64 = std.sync.Shared.with_mutex(store.kv, { kv => kv.len() })
+            let requests: u64 = std.sync.Shared.with_mutex(store.counters, { c => c.requests })
+            let writes: u64 = std.sync.Shared.with_mutex(store.counters, { c => c.writes })
+            let out = std.bytes.Bytes.new()
+            out.push_str("keys ")
+            out.push_u64(keys)
+            out.push_str("\nrequests ")
+            out.push_u64(requests)
+            out.push_str("\nwrites ")
+            out.push_u64(writes)
+            out.push_byte(10)
+            now(reply_bytes(200, b"text/plain", std.bytes.Bytes.into_vec(move out)))
+        }
+        .Stream => {
+            let n = millis_param(pattern, req.path, b"n")
+            let text: Vec<u8> = query_get(req.query, b"ms") ?? Vec.new<u8>()
+            let r = reply_bytes(200, b"text/plain", Vec.new<u8>())
+            r.source = Source.Lines { count: if n > 1000 { 1000 } else { n }, delay: parse_size(text) ?? 0 }
+            now(move r)
+        }
+    }
+}
+
+/// The reply to a request whose body has been read. It counts the request; a handler's failure answers 500.
+fn answer(req: Request, body: [u8], upload: i32, upload_len: u64, store: Store, routes: [Route]) -> Outcome needs { Io } {
+    std.sync.Shared.with_mutex(store.counters, { mut c => c.requests += 1 })
+    let .Some(i) = find_route(req, routes) else { return now(no_route(req, routes)) }
+    let pattern: [u8] = routes[i].pattern
+    try {
+        run_action(routes[i].action, pattern, req, body, upload, upload_len, store)?
+    } catch {
+        e => {
+            let line = std.bytes.Bytes.new()
+            line.push_str(req.method.name())
+            line.push_byte(32)
+            line.push_bytes(req.path)
+            line.push_str(": the handler threw\n")
+            Io.log(line.view_of())
+            now(reply(500, "internal error\n"))
+        }
+    }
+}

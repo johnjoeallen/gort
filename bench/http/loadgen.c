@@ -6,6 +6,8 @@
 //   srcips=K     spread connections over source addresses 127.1.k.1 (28k ephemeral ports each)
 //   hold=S       keep all connections open S seconds after the measurement (for RSS sampling)
 //
+//   path=P       the path of the request (default /); not for pipelined batches
+//
 // Phases: ramp (connect + one request each, <= inflight connecting per thread) -> go (active conns loop)
 // -> measure `seconds` -> hold -> exit. Prints one result line; the READY marker lets a script sample memory.
 //
@@ -32,7 +34,7 @@ typedef uint64_t u64;
 typedef uint32_t u32;
 
 #define NBINS 20000            // 1 us bins up to 20 ms; beyond goes to overflow
-static const char REQ[] = "GET / HTTP/1.1\r\nHost: bench\r\n\r\n";
+static char REQ[256]; static size_t REQ_len;                  // GET <path> HTTP/1.1
 static const char REQ_MIN[] = "GET / HTTP/1.1\r\n\r\n";       // 18 B: used for pipelined batches
 static const char REQ_MIN_HOST[] = "GET / HTTP/1.1\r\nHost: bench\r\n\r\n";   // host=1: strict servers (net/http) need a Host header
 static const char REQ_SLOW_HOST[] = "GET /slow HTTP/1.1\r\nHost: bench\r\n\r\n";
@@ -90,7 +92,7 @@ static inline void send_req(Th *t, Conn *c, int ep, int record_start) {
     if (record_start) c->t0 = now_ns();
     c->got = 0;
     if (c->st == 3 && g_pipe > 1) { if (send(c->fd, pipe_buf, pipe_len, MSG_NOSIGNAL) != (ssize_t)pipe_len) t->err_io++; }
-    else if (send(c->fd, REQ, sizeof REQ - 1, MSG_NOSIGNAL) != (ssize_t)sizeof REQ - 1) { t->err_io++; }
+    else if (send(c->fd, REQ, REQ_len, MSG_NOSIGNAL) != (ssize_t)REQ_len) { t->err_io++; }
     (void)ep;
 }
 
@@ -190,6 +192,8 @@ int main(int argc, char **argv) {
     g_inflight = atoi(arg(argc, argv, "inflight", "400"));
     g_pipe = atoi(arg(argc, argv, "pipeline", "1"));
     g_host = atoi(arg(argc, argv, "host", "0"));
+    REQ_len = (size_t)snprintf(REQ, sizeof REQ, "GET %s HTTP/1.1\r\nHost: bench\r\n\r\n", arg(argc, argv, "path", "/"));
+    if (REQ_len >= sizeof REQ) { fprintf(stderr, "path too long\n"); return 2; }
     if (g_pipe > 1) {
         g_slowpos = atoi(arg(argc, argv, "slowpos", "0"));            // 1-based position of a GET /slow request in each batch
         pipe_buf = malloc((size_t)g_pipe * sizeof REQ_MIN_HOST + sizeof REQ_SLOW_HOST);

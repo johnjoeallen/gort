@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # http-mid/test.sh - builds http-mid with gortc, starts it, and checks request framing and the key-value routes over a real socket.
 # Usage: gort/http-mid/test.sh [port]      (needs nc and curl; exits non-zero if any check fails)
+# HTTPMID_BIN=<program> runs the same checks against another implementation of the server (bench/httpmid/blood) instead of building this one.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 port=${1:-8099}
 bin=$(mktemp -d)/httpmid
+if [ -n "${HTTPMID_BIN:-}" ]; then cp "$HTTPMID_BIN" "$bin"; else
 (cd "$root/gortc" && cargo build --release -q && ./target/release/gortc build --link rt/posix.c -o "$bin" ../gort/runtime/*.gort ../gort/http-mid/*.gort) || { echo "build failed"; exit 2; }
+fi
 uploads="$bin.uploads"; mkdir -p "$uploads"
 "$bin" --port="$port" --uploads="$uploads" ${HTTPMID_ARGS:-} >"$bin.log" 2>&1 &
 pid=$!

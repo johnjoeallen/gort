@@ -2,12 +2,8 @@ Package {
     name: "httpmid"
     version: "0.1.0"
     entry: "httpmid.main"
-    deps: [
-        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
-    ]
-    grants: [
-        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] },
-        Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] },
-        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] },
-    ]
+    ffi: Ffi {
+        symbols: ["bl_*"]
+        common: Link { c_sources: ["io.c"] }
+    }
 }
