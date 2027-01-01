@@ -1,0 +1,402 @@
+/// request.gort, body.gort and pattern.gort: the request head, the body decoder, route patterns and percent-decoding.
+namespace httpmid
+
+@derive(Copy, Eq)
+enum Method { Get, Head, Post, Put, Delete, Patch, Options }
+
+fn Method.name(m: Method) -> str {
+    match m {
+        .Get => "GET",
+        .Head => "HEAD",
+        .Post => "POST",
+        .Put => "PUT",
+        .Delete => "DELETE",
+        .Patch => "PATCH",
+        .Options => "OPTIONS",
+    }
+}
+
+/// Why a connection's input is refused.
+@derive(Copy)
+enum Refused { TooLarge, BodyTooLarge, BadRequest, NotImplemented, BadBody, Io }
+
+struct Request {
+    method: Method,
+    path: Vec<u8>,
+    query: Vec<u8>,
+    keep_alive: bool,
+    http10: bool,
+    content_length: u64,
+    chunked: bool,
+    expect_continue: bool,
+    headers: Vec<u8>,
+}
+
+fn parse_method(b: [u8]) -> Option<Method> {
+    if std.bytes.eq(b, b"GET") { return Option.Some(Method.Get) }
+    if std.bytes.eq(b, b"HEAD") { return Option.Some(Method.Head) }
+    if std.bytes.eq(b, b"POST") { return Option.Some(Method.Post) }
+    if std.bytes.eq(b, b"PUT") { return Option.Some(Method.Put) }
+    if std.bytes.eq(b, b"DELETE") { return Option.Some(Method.Delete) }
+    if std.bytes.eq(b, b"PATCH") { return Option.Some(Method.Patch) }
+    if std.bytes.eq(b, b"OPTIONS") { return Option.Some(Method.Options) }
+    Option.None
+}
+
+fn is_space(c: u8) -> bool { c == 32 || c == 9 }
+
+fn lower(c: u8) -> u8 { if c >= 65 && c <= 90 { c + 32 } else { c } }
+
+/// The index of the first `ch` in b[from..], or b.len() if there is none.
+fn index_of(b: [u8], ch: u8, from: u64) -> u64 {
+    let i = from
+    while i < b.len() && b[i] != ch { i += 1 }
+    i
+}
+
+fn eq_ignore_case(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if lower(a[i]) != lower(b[i]) { return false }
+    }
+    true
+}
+
+/// Does the header line start with `name` (ending in ':'), ignoring case?
+fn header_is(line: [u8], name: [u8]) -> bool {
+    line.len() >= name.len() && eq_ignore_case(line[0..name.len()], name)
+}
+
+fn value_start(line: [u8], name_len: u64) -> u64 {
+    let i = name_len
+    while i < line.len() && is_space(line[i]) { i += 1 }
+    i
+}
+
+fn value_end(b: [u8], from: u64) -> u64 {
+    let n = b.len()
+    while n > from && is_space(b[n - 1]) { n -= 1 }
+    n
+}
+
+fn parse_size(b: [u8]) -> Option<u64> {
+    if b.len() == 0 || b.len() > 12 { return Option.None }
+    let v: u64 = 0
+    for i in 0..b.len() {
+        if b[i] < 48 || b[i] > 57 { return Option.None }
+        v = v * 10 + (b[i] - 48).to_u64()
+    }
+    Option.Some(v)
+}
+
+/// Parses the request line and the headers up to and including the blank line.
+fn parse_head(head: [u8]) -> Request fails { Refused } {
+    let eol = index_of(head, 10, 0)
+    if eol >= head.len() || eol < 2 { fail Refused.BadRequest }
+    let sp1 = index_of(head, 32, 0)
+    let sp2 = index_of(head, 32, sp1 + 1)
+    if sp1 == 0 || sp2 >= eol || sp2 == sp1 + 1 { fail Refused.BadRequest }
+    let parsed: Option<Method> = parse_method(head[0..sp1])
+    let method: Method = match parsed {
+        .Some(m) => m,
+        .None => fail Refused.NotImplemented,
+    }
+    let target: [u8] = head[sp1 + 1..sp2]
+    let q = index_of(target, '?', 0)
+    let path: Vec<u8> = target[0..q].to_vec()
+    let query: Vec<u8> = if q < target.len() { target[q + 1..target.len()].to_vec() } else { Vec.new<u8>() }
+    if path.len() == 0 || path[0] != '/' { fail Refused.BadRequest }
+    if !escapes_valid(target) { fail Refused.BadRequest }
+    let version: [u8] = head[sp2 + 1..eol - 1]
+    let http10 = !(version.len() == 8 && version[7] == 49)
+    let keep_alive = !http10
+    let content_length: u64 = 0
+    let has_length = false
+    let chunked = false
+    let expect_continue = false
+    let pos = eol + 1
+    while pos < head.len() {
+        let e = index_of(head, 10, pos)
+        if e >= head.len() { break }
+        let line: [u8] = head[pos..e - 1]
+        if line.len() == 0 { break }
+        if header_is(line, b"content-length:") {
+            let n: Option<u64> = parse_size(line[value_start(line, 15)..line.len()])
+            if n.is_none() || has_length { fail Refused.BadRequest }
+            content_length = n ?? 0
+            has_length = true
+        } else if header_is(line, b"transfer-encoding:") {
+            let from = value_start(line, 18)
+            if !eq_ignore_case(line[from..value_end(line, from)], b"chunked") { fail Refused.BadRequest }
+            chunked = true
+        } else if header_is(line, b"expect:") {
+            let from = value_start(line, 7)
+            if eq_ignore_case(line[from..value_end(line, from)], b"100-continue") { expect_continue = true }
+        } else if header_is(line, b"connection:") {
+            let v: [u8] = line[value_start(line, 11)..line.len()]
+            if v.len() >= 5 && lower(v[0]) == 99 { keep_alive = false }
+            if v.len() >= 10 && lower(v[0]) == 107 { keep_alive = true }
+        }
+        pos = e + 1
+    }
+    if chunked && has_length { fail Refused.BadRequest }
+    let headers: Vec<u8> = head[eol + 1..head.len()].to_vec()
+    Request { method, path, query, keep_alive, http10, content_length, chunked, expect_continue, headers }
+}
+
+/// The value of the first header called `name` (any case), without the spaces around it.
+fn Request.header(req: Request, name: [u8]) -> Option<Vec<u8>> {
+    let h: [u8] = req.headers
+    let pos: u64 = 0
+    while pos < h.len() {
+        let e = index_of(h, 10, pos)
+        let end = if e > pos && h[e - 1] == 13 { e - 1 } else { e }
+        if end == pos { return Option.None }
+        let line: [u8] = h[pos..end]
+        if line.len() > name.len() && line[name.len()] == ':' && eq_ignore_case(line[0..name.len()], name) {
+            let from = value_start(line, name.len() + 1)
+            return Option.Some(line[from..value_end(line, from)].to_vec())
+        }
+        pos = e + 1
+    }
+    Option.None
+}
+
+// ---------- the body ----------
+
+@derive(Copy)
+enum ChunkState {
+    Size(u64),
+    Ext,
+    SizeLf,
+    Data(u64),
+    DataCr,
+    DataLf,
+    TrailerStart,
+    TrailerLine,
+    TrailerEndLf,
+}
+
+@derive(Copy)
+enum Framing { NoBody, Fixed(u64), Chunked(ChunkState) }
+
+fn hex_value(c: u8) -> Option<u64> {
+    if c >= 48 && c <= 57 { return Option.Some((c - 48).to_u64()) }
+    if c >= 97 && c <= 102 { return Option.Some((c - 87).to_u64()) }
+    if c >= 65 && c <= 70 { return Option.Some((c - 55).to_u64()) }
+    Option.None
+}
+
+struct BodyDecoder {
+    framing: Framing,
+    limit: u64,
+    total: u64,
+    chunk: u64,
+    trailer: u64,
+    data: Vec<u8>,
+    spool: bool,
+    file: i32,
+    done: bool,
+}
+
+fn BodyDecoder.of(chunked: bool, length: u64, limit: u64, spool: bool) -> BodyDecoder fails { Refused } {
+    if !chunked && length > limit { fail Refused.BodyTooLarge }
+    let framing: Framing = if chunked { Framing.Chunked(ChunkState.Size(0)) } else { Framing.Fixed(length) }
+    BodyDecoder { framing, limit, total: 0, chunk: 0, trailer: 0, data: Vec.new<u8>(), spool, file: -1, done: !chunked && length == 0 }
+}
+
+fn BodyDecoder.deliver(mut d: BodyDecoder, bytes: [u8], dir: [u8]) needs { Io } fails { Refused } {
+    d.total += bytes.len()
+    if !d.spool {
+        d.data.push_bytes(bytes)
+    } else {
+        if d.file < 0 {
+            d.file = Io.open_temp(dir)
+            if d.file < 0 { fail Refused.Io }
+        }
+        if !Io.write_all(d.file, bytes) { fail Refused.Io }
+    }
+}
+
+/// Feeds the next bytes of the connection's input; returns how many it consumed. It stops at the end of the body.
+fn BodyDecoder.feed(mut d: BodyDecoder, input: [u8], dir: [u8]) -> u64 needs { Io } fails { Refused } {
+    let i: u64 = 0
+    let framing = d.framing
+    match framing {
+        .NoBody => { d.done = true }
+        .Fixed(left) => {
+            let take = if left < input.len() { left } else { input.len() }
+            d.deliver(input[0..take], dir)?
+            d.framing = Framing.Fixed(left - take)
+            if left == take { d.done = true }
+            i = take
+        }
+        .Chunked(state) => {
+            let st = state
+            while i < input.len() && !d.done {
+                let c = input[i]
+                let cur = st
+                match cur {
+                    .Size(digits) => {
+                        if hex_value(c) is .Some(h) {
+                            if digits >= 16 { fail Refused.BadBody }
+                            d.chunk = d.chunk * 16 + h
+                            st = ChunkState.Size(digits + 1)
+                            i += 1
+                        } else if c == ';' && digits > 0 {
+                            st = ChunkState.Ext
+                            i += 1
+                        } else if c == 13 && digits > 0 {
+                            st = ChunkState.SizeLf
+                            i += 1
+                        } else {
+                            fail Refused.BadBody
+                        }
+                    }
+                    .Ext => {
+                        if c == 10 { fail Refused.BadBody }
+                        if c == 13 { st = ChunkState.SizeLf }
+                        i += 1
+                    }
+                    .SizeLf => {
+                        if c != 10 { fail Refused.BadBody }
+                        i += 1
+                        if d.chunk == 0 {
+                            st = ChunkState.TrailerStart
+                        } else {
+                            if d.chunk > d.limit || d.total + d.chunk > d.limit { fail Refused.BodyTooLarge }
+                            st = ChunkState.Data(d.chunk)
+                        }
+                    }
+                    .Data(left) => {
+                        let room = input.len() - i
+                        let take = if left < room { left } else { room }
+                        d.deliver(input[i..i + take], dir)?
+                        i += take
+                        st = if left == take { ChunkState.DataCr } else { ChunkState.Data(left - take) }
+                    }
+                    .DataCr => {
+                        if c != 13 { fail Refused.BadBody }
+                        i += 1
+                        st = ChunkState.DataLf
+                    }
+                    .DataLf => {
+                        if c != 10 { fail Refused.BadBody }
+                        i += 1
+                        st = ChunkState.Size(0)
+                        d.chunk = 0
+                    }
+                    .TrailerStart => {
+                        if c == 13 {
+                            st = ChunkState.TrailerEndLf
+                            i += 1
+                        } else {
+                            st = ChunkState.TrailerLine
+                        }
+                    }
+                    .TrailerLine => {
+                        d.trailer += 1
+                        if d.trailer > 8192 { fail Refused.BadBody }
+                        if c == 10 { st = ChunkState.TrailerStart }
+                        i += 1
+                    }
+                    .TrailerEndLf => {
+                        if c != 10 { fail Refused.BadBody }
+                        i += 1
+                        d.done = true
+                    }
+                }
+            }
+            d.framing = Framing.Chunked(st)
+        }
+    }
+    i
+}
+
+// ---------- patterns, parameters and percent-decoding ----------
+
+fn segment_end(b: [u8], from: u64) -> u64 { index_of(b, '/', from) }
+
+fn pattern_matches(pattern: [u8], path: [u8]) -> bool {
+    let p: u64 = 0
+    let q: u64 = 0
+    while p < pattern.len() {
+        if q >= path.len() { return false }
+        let pe = segment_end(pattern, p + 1)
+        let seg: [u8] = pattern[p + 1..pe]
+        if seg.len() > 0 && seg[0] == '*' { return pe == pattern.len() && path.len() > q + 1 }
+        let qe = segment_end(path, q + 1)
+        if seg.len() > 0 && seg[0] == ':' {
+            if qe == q + 1 { return false }
+        } else if !std.bytes.eq(seg, path[q + 1..qe]) {
+            return false
+        }
+        p = pe
+        q = qe
+    }
+    q == path.len()
+}
+
+/// The percent-decoded value of parameter `name` of a path matched by `pattern`.
+fn param(pattern: [u8], path: [u8], name: [u8]) -> Option<Vec<u8>> {
+    let p: u64 = 0
+    let q: u64 = 0
+    while p < pattern.len() && q < path.len() {
+        let pe = segment_end(pattern, p + 1)
+        let seg: [u8] = pattern[p + 1..pe]
+        let qe = segment_end(path, q + 1)
+        if seg.len() > 1 && seg[0] == '*' && std.bytes.eq(seg[1..seg.len()], name) { return Option.Some(percent_decode(path[q + 1..path.len()], false)) }
+        if seg.len() > 1 && seg[0] == ':' && std.bytes.eq(seg[1..seg.len()], name) { return Option.Some(percent_decode(path[q + 1..qe], false)) }
+        p = pe
+        q = qe
+    }
+    Option.None
+}
+
+fn percent_decode(b: [u8], plus: bool) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c == '%' && i + 2 < b.len() && hex_value(b[i + 1]).is_some() && hex_value(b[i + 2]).is_some() {
+            out.push(((hex_value(b[i + 1]) ?? 0) * 16 + (hex_value(b[i + 2]) ?? 0)).to_u8())
+            i += 3
+        } else {
+            let plain: u8 = if plus && c == '+' { 32 } else { c }
+            out.push(plain)
+            i += 1
+        }
+    }
+    out
+}
+
+fn escapes_valid(b: [u8]) -> bool {
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == '%' {
+            if i + 2 >= b.len() { return false }
+            if hex_value(b[i + 1]).is_none() || hex_value(b[i + 2]).is_none() { return false }
+            i += 3
+        } else {
+            i += 1
+        }
+    }
+    true
+}
+
+/// The decoded value of the first query parameter called `name`, empty for a bare "name".
+fn query_get(q: [u8], name: [u8]) -> Option<Vec<u8>> {
+    let pos: u64 = 0
+    while pos < q.len() {
+        let amp = index_of(q, '&', pos)
+        let eq = index_of(q, '=', pos)
+        let key_end = if eq < amp { eq } else { amp }
+        let key = percent_decode(q[pos..key_end], true)
+        if std.bytes.eq(key, name) {
+            if eq < amp { return Option.Some(percent_decode(q[eq + 1..amp], true)) }
+            return Option.Some(Vec.new<u8>())
+        }
+        pos = amp + 1
+    }
+    Option.None
+}

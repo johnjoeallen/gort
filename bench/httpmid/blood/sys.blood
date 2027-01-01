@@ -1,0 +1,27 @@
+/// The system calls in io.c.
+namespace httpmid
+
+shareable extern service Io {
+    fn init(threads: u64) = "bl_init"
+    fn pin(core: u64) = "bl_pin"
+    fn listen(port: u16) -> i32 = "bl_listen"
+    fn accept(lfd: i32) -> i32 = "bl_accept"
+    fn recv(fd: i32, mut into: [u8]) -> i64 = "bl_recv"
+    fn send(fd: i32, bytes: [u8]) -> i64 = "bl_send"
+    fn sendfile(fd: i32, file: i32, off: u64, count: u64) -> i64 = "bl_sendfile"
+    fn has_unread(fd: i32) -> bool = "bl_has_unread"
+    fn shutdown_write(fd: i32) = "bl_shutdown_write"
+    fn close(fd: i32) = "bl_close"
+    fn poll_new() -> i32 = "bl_poll_new"
+    fn poll_set(ep: i32, fd: i32, interest: u32, add: bool) = "bl_poll_set"
+    fn poll_wait(ep: i32, mut out: [u64], timeout_ms: i32) -> u64 = "bl_poll_wait"
+    fn now_ms() -> u64 = "bl_now_ms"
+    fn open_temp(dir: [u8]) -> i32 = "bl_open_temp"
+    fn open_read(path: [u8]) -> i32 = "bl_open_read"
+    fn size(fd: i32) -> u64 = "bl_size"
+    fn write_all(fd: i32, bytes: [u8]) -> bool = "bl_write_all"
+    fn link_as(fd: i32, path: [u8]) -> bool = "bl_link_as"
+    fn unlink(path: [u8]) -> bool = "bl_unlink"
+    fn quit(code: i32) = "bl_exit"
+    fn log(message: [u8]) = "bl_log"
+}
