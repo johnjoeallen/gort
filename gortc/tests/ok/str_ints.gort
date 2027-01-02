@@ -1,0 +1,13 @@
+// str() of integers at the ends of their ranges
+package t
+fn main() {
+    println(str(0))
+    println(str(7) + " " + str(10) + " " + str(-10) + " " + str(1000000007))
+    let lo: i64 = -9223372036854775807 - 1
+    let hi: i64 = 9223372036854775807
+    println(str(lo) + " " + str(hi))
+    let u: u64 = 18446744073709551615
+    println(str(u))
+    println(str(255 as u8))
+    heap { println(str(lo) + " " + str(u)) }
+}

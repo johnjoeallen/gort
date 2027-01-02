@@ -489,6 +489,21 @@ An earlier version moved the pointer back when the newest allocation was freed: 
 
 The arenas still run a test at run time for whether they are in one, and `stack` still calls its drop, which finds that there is nothing to free.
 
+**Plain String counts** (this replaces the timings above for anything that makes Strings). `heap` and `secured` were still 5 to 9% slower than the ordinary heap on most String-heavy workloads, which is the wrong way round for memory that is discarded in one step. The reason was the count, not the allocator: a String's count is atomic because any thread may hold one, and an arena's Strings paid for that too. They need not: nothing made in a block can be stored outside it, and a block may not `spawn`, call a function value or give C something to keep, itself or through a callee, so only the vthread in the block counts them. Their counts are now plain. The one assumption is the existing rule 5: C that is lent a String does not keep it or pass it to another thread. `tests/err/heap_spawn_callee.gort` holds the compiler to its half.
+
+Two other ideas were measured and dropped. Making every drop in a `heap` block do nothing is a little faster in a short block (198 against 203 ms) but twice as slow in a long one, and 1.3 GB instead of 2 MB: reusing memory that is still in the cache beats moving on to new pages. Doing that only for the first 512 KB and reusing after gained next to nothing.
+
+Before and after, in ms (`cc -O1`, median of 5; integers are also formatted without `snprintf` after, which helps every column and is most of the change):
+
+| Workload | ordinary | `heap` | `secured` | `stack` |
+|---|---|---|---|---|
+| 200k requests, a block around each | 205 -> 135 | 214 -> 123 | 211 -> 128 | 187 -> 119 |
+| the same in one block | 202 -> 134 | 209 -> 116 | 211 -> 122 | 183 -> 114 |
+| 3M joined strings, dropped out of order | 87 -> 56 | 95 -> 46 | 95 -> 44 | 88 -> 40 |
+| replace one value | 88 -> 56 | 95 -> 45 | 94 -> 47 | 144 -> 96 |
+
+One workload is still slower in an arena: appending 20M bytes to one array takes 37 ms against 29 ms at `-O1`, before and after. It has not been looked into.
+
 **Memory and fragmentation.**
 
 - *`heap` and `secured`:* sizes are rounded to powers of two from 32 B to 64 KB (up to half of a piece unused), and a freed piece serves only its own size class or object type. The ordinary allocator rounds the same way and never returns its 64 KB chunks.

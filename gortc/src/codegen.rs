@@ -2035,11 +2035,14 @@ impl<'a> FnGen<'a> {
             EK::Unary(op, x) => {
                 let xv = self.expr(x);
                 match op {
-                    UnOp::Neg => Val::plain(format!("(-({}))", xv.c)),
+                    UnOp::Neg => Val::plain(narrow(&e.ty, format!("(-({}))", xv.c))),
                     UnOp::Not => Val::plain(format!("(!({}))", xv.c)),
                 }
             }
-            EK::Binary(op, a, b) => self.binary(*op, a, b, &e.ty),
+            EK::Binary(op, a, b) => {
+                let v = self.binary(*op, a, b, &e.ty);
+                if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem) { Val { c: narrow(&e.ty, v.c), ..v } } else { v }
+            }
             EK::StructLit(sid, fields) => {
                 let fs = self.eval_fields(fields);
                 let sn = self.prog.structs[*sid].name.clone();
@@ -2529,6 +2532,15 @@ fn opt_name(prog: &Program, inner: &Ty) -> String {
 
 fn ty_is_temp_name(c: &str) -> bool {
     c.starts_with('t') && c.len() > 1 && c[1..].chars().all(|x| x.is_ascii_digit())
+}
+
+/// C does arithmetic on integers smaller than `int` as `int`, so the result can lie outside the Gort type (`-m` is 128 for an `i8` of -128).
+/// It wraps to the type instead, as the larger types do.
+fn narrow(ty: &Ty, c: String) -> String {
+    match ty {
+        Ty::Int(i) if matches!(i, IntTy::I8 | IntTy::I16 | IntTy::U8 | IntTy::U16) => format!("(({}){})", i.c_name(), c),
+        _ => c,
+    }
 }
 
 fn binop_c(op: BinOp) -> &'static str {
