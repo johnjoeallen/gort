@@ -1,6 +1,6 @@
 # Full comparison: Gort, Goose, Blood, Rust, Go, C++ and Java 25
 
-Current gortc, rerun after the last commit (typed chunk arenas, array-header pool, size-class pool for string data and array runs, `region struct`). One machine, servers and programs pinned to cores, medians. [Blood](https://github.com/anomalyco/blood) 0.0.28 (pre-alpha, clang 19, default release build: overflow checks on, CPU `x86-64-v3`) was added on 2026-12-30, and both tables were rerun then with gortc at `a85b0b2`; the other languages' binary-trees binaries are the earlier builds. The HTTP table was rerun on 2027-01-01 with the full Blood port. The two Gort binary-trees rows were rerun on 2027-01-02 (built with `GORTC_OPT=-O2`) after `ref` objects got a 4-byte count and chunks came from contiguous blocks; the HTTP table was not rerun, since three alternating runs of the old and new compiler's server on `/kv/a` and `/` showed no measurable difference in throughput or memory. Reproduce with `bench/goose/others/blood/build.sh` then `bench/goose/others/run_all.sh` (binary-trees) and `bench/run_http_mid_cmp.sh` (HTTP).
+Current gortc, rerun after the last commit (typed chunk arenas, array-header pool, size-class pool for string data and array runs, `region struct`). One machine, servers and programs pinned to cores, medians. [Blood](https://github.com/anomalyco/blood) 0.0.28 (pre-alpha, clang 19, default release build: overflow checks on, CPU `x86-64-v3`) was added on 2026-12-30, and both tables were rerun then with gortc at `a85b0b2`; the other languages' binary-trees binaries are the earlier builds. The HTTP table was rerun in full on 2027-01-02 with gortc at `6812226`. The two Gort binary-trees rows were rerun on 2027-01-02 (built with `GORTC_OPT=-O2`) after `ref` objects got a 4-byte count and chunks came from contiguous blocks. Reproduce with `bench/goose/others/blood/build.sh` then `bench/goose/others/run_all.sh` (binary-trees) and `bench/run_http_mid_cmp.sh` (HTTP).
 
 ## Binary-trees, depth 17 (one core, median of 7, output identical for every variant)
 
@@ -45,15 +45,15 @@ Blood checks arithmetic for overflow by default; with `@overflow(wrap)` on `fib`
 
 | route | Gort | Go | Rust | Blood | Java 256m | Java 512m | Java 1g |
 |---|---|---|---|---|---|---|---|
-| GET /health | 837603 (831431-844278) | 518544 -38% (517120-521876) | 784624 -6% (778359-790000) | 925361 +10% (920335-928318) | 477120 -43% (476196-482356) | 477961 -43% (473874-480587) | 471189 -44% (468263-480872) |
-| GET /kv/a | 775150 (773593-778854) | 512931 -34% (510556-514195) | 774687 0% (769596-780961) | 897770 +16% (895603-903701) | 480106 -38% (473016-481131) | 476440 -39% (471243-482303) | 476413 -39% (470763-483023) |
-| GET / | 859243 (854895-860239) | 523532 -39% (515799-524438) | 784611 -9% (769067-791782) | 930394 +8% (929275-933968) | 484652 -44% (483173-491763) | 486059 -43% (478458-493184) | 482737 -44% (478805-492424) |
-| p50 / p99 latency, GET /health (us) | 76 / 94 | 91 +20% / 505 +437% | 79 +4% / 139 +48% | 68 -11% / 169 +80% | 128 +68% / 212 +126% | 129 +70% / 191 +103% | 130 +71% / 193 +105% |
-| p50 / p99 latency, GET /kv/a (us) | 80 / 110 | 92 +15% / 517 +370% | 80 0% / 140 +27% | 64 -20% / 160 +45% | 128 +60% / 194 +76% | 129 +61% / 193 +75% | 130 +62% / 162 +47% |
-| p50 / p99 latency, GET / (us) | 73 / 105 | 91 +25% / 503 +379% | 78 +7% / 139 +32% | 62 -15% / 162 +54% | 127 +74% / 192 +83% | 127 +74% / 163 +55% | 128 +75% / 154 +47% |
-| peak resident memory (MB, median) | 3 | 17 +488% | 5 +62% | 3 -2% | 256 +8635% | 413 +13994% | 723 +24544% |
+| GET /health | 841804 (839571-843902) | 515246 -39% (513579-517488) | 772261 -8% (770478-778455) | 909993 +8% (906464-913401) | 474228 -44% (461943-475865) | 475358 -44% (470203-476592) | 474807 -44% (463864-475633) |
+| GET /kv/a | 782942 (781289-785665) | 511072 -35% (510650-511931) | 754295 -4% (750039-766065) | 887268 +13% (884744-888574) | 474159 -39% (469232-478496) | 470836 -40% (467977-474661) | 472905 -40% (468408-474712) |
+| GET / | 866293 (859201-869559) | 521197 -40% (520780-521767) | 770357 -11% (768049-771860) | 919467 +6% (918104-922837) | 480147 -45% (472855-488122) | 479918 -45% (471768-485056) | 478386 -45% (475911-481668) |
+| p50 / p99 latency, GET /health (us) | 75 / 113 | 92 +23% / 522 +362% | 81 +8% / 140 +24% | 69 -8% / 158 +40% | 130 +73% / 197 +74% | 130 +73% / 194 +72% | 131 +75% / 191 +69% |
+| p50 / p99 latency, GET /kv/a (us) | 81 / 105 | 93 +15% / 524 +399% | 83 +2% / 143 +36% | 68 -16% / 166 +58% | 130 +60% / 193 +84% | 131 +62% / 195 +86% | 131 +62% / 192 +83% |
+| p50 / p99 latency, GET / (us) | 71 / 94 | 91 +28% / 515 +448% | 81 +14% / 140 +49% | 69 -3% / 156 +66% | 128 +80% / 195 +107% | 129 +82% / 191 +103% | 129 +82% / 151 +61% |
+| peak resident memory (MB, median) | 2 | 17 +582% | 5 +89% | 3 +12% | 256 +10209% | 409 +16369% | 718 +28820% |
 
-Percentages are the difference from Gort: more is better for requests, less for latency and memory.
+Percentages are the difference from Gort: more is better for requests, less for latency and memory. The memory row is rounded to whole MB: Gort's median is 2.5 MB and Blood's 2.8.
 
 All three routes are HTTP/1.1 keep-alive, 64 connections, from the same four-thread client. Earlier versions of this table used `ab -k` for `/health` and `/kv/a`, which speaks HTTP/1.0 and topped out near 250,000 requests per second on one thread.
 

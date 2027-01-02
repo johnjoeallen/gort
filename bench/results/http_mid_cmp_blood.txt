@@ -1,140 +1,140 @@
-go /health 518551 91 505
-go /kv/a 511574 92 523
-go / 523532 90 503
-go rss 16076
-rust /health 778359 78 144
-rust /kv/a 769596 80 140
-rust / 791782 79 136
-rust rss 4836
-blood /health 928318 70 169
-blood /kv/a 902433 64 159
-blood / 933460 61 193
-blood rss 2880
-java256m /health 476340 128 212
-java256m /kv/a 480159 128 194
-java256m / 488361 126 192
-java256m rss 261884
-java512m /health 473874 130 190
-java512m /kv/a 471243 131 194
-java512m / 478458 129 189
-java512m rss 432360
-java1g /health 480872 128 190
-java1g /kv/a 483023 129 157
-java1g / 491632 126 150
-java1g rss 740172
-gort /health 835887 77 94
-gort /kv/a 774793 77 115
-gort / 856584 73 110
-gort rss 3004
-rust /health 778935 79 141
-rust /kv/a 773690 79 142
-rust / 789664 77 137
-rust rss 4864
-blood /health 928153 57 184
-blood /kv/a 903701 67 158
-blood / 933968 70 152
-blood rss 2944
-java256m /health 479710 128 196
-java256m /kv/a 478129 129 177
-java256m / 484652 127 191
-java256m rss 265584
-java512m /health 477961 129 194
-java512m /kv/a 476440 129 193
-java512m / 482230 128 163
-java512m rss 422832
-java1g /health 468263 131 199
-java1g /kv/a 476413 130 152
-java1g / 480856 128 190
-java1g rss 744720
-gort /health 831431 76 100
-gort /kv/a 773593 80 110
-gort / 859243 74 96
-gort rss 3048
-go /health 517120 91 515
-go /kv/a 510556 93 522
-go / 523990 91 506
-go rss 15944
-blood /health 923393 66 144
-blood /kv/a 897770 64 190
-blood / 929275 63 162
-blood rss 2936
-java256m /health 482356 128 213
-java256m /kv/a 473016 130 209
-java256m / 483386 127 192
-java256m rss 263020
-java512m /health 477938 128 193
-java512m /kv/a 479239 128 189
-java512m / 486059 126 190
-java512m rss 423396
-java1g /health 471189 131 193
-java1g /kv/a 470763 131 193
-java1g / 478805 129 169
-java1g rss 738300
-gort /health 837603 76 93
-gort /kv/a 775499 80 100
-gort / 854895 75 96
-gort rss 2968
-go /health 521876 91 503
-go /kv/a 514195 92 511
-go / 524438 91 499
-go rss 17824
-rust /health 784624 78 138
-rust /kv/a 780961 80 138
-rust / 769067 79 162
-rust rss 4844
-java256m /health 476196 129 212
-java256m /kv/a 481131 128 192
-java256m / 483173 127 196
-java256m rss 259208
-java512m /health 480358 129 191
-java512m /kv/a 482303 129 162
-java512m / 493184 126 147
-java512m rss 420916
-java1g /health 479668 129 182
-java1g /kv/a 481678 129 163
-java1g / 492424 126 154
-java1g rss 745824
-gort /health 843155 75 89
-gort /kv/a 775150 78 115
-gort / 859735 72 105
-gort rss 3024
-go /health 518544 92 505
-go /kv/a 512931 92 506
-go / 515799 92 519
-go rss 17676
-rust /health 786717 79 139
-rust /kv/a 774687 80 139
-rust / 784611 78 139
-rust rss 4876
-blood /health 925361 68 149
-blood /kv/a 896997 68 168
-blood / 929851 60 171
-blood rss 2872
-java512m /health 480587 128 189
-java512m /kv/a 475845 128 193
-java512m / 488725 127 151
-java512m rss 426564
-java1g /health 471175 130 194
-java1g /kv/a 475012 130 162
-java1g / 482737 129 154
-java1g rss 740292
-gort /health 844278 67 120
-gort /kv/a 778854 84 100
-gort / 860239 71 105
-gort rss 2968
-go /health 517986 91 517
-go /kv/a 513280 93 517
-go / 523395 92 501
-go rss 17872
-rust /health 790000 79 137
-rust /kv/a 775483 79 142
-rust / 782919 78 141
-rust rss 4912
-blood /health 920335 78 170
-blood /kv/a 895603 63 160
-blood / 930394 62 153
-blood rss 4936
-java256m /health 477120 128 198
-java256m /kv/a 480106 128 201
-java256m / 491763 125 189
-java256m rss 262400
+go /health 513579 93 524
+go /kv/a 511094 93 524
+go / 521014 91 516
+go rss 16252
+rust /health 778455 80 138
+rust /kv/a 755997 83 142
+rust / 768049 81 141
+rust rss 4840
+blood /health 913401 57 177
+blood /kv/a 884744 65 174
+blood / 918856 70 151
+blood rss 2868
+java256m /health 470508 131 196
+java256m /kv/a 469240 131 200
+java256m / 472855 130 198
+java256m rss 261572
+java512m /health 470203 130 194
+java512m /kv/a 470836 131 192
+java512m / 479918 129 191
+java512m rss 417308
+java1g /health 475027 130 173
+java1g /kv/a 473672 131 164
+java1g / 478386 129 191
+java1g rss 735312
+gort /health 839571 73 112
+gort /kv/a 781947 81 100
+gort / 866293 75 90
+gort rss 2536
+rust /health 771297 81 141
+rust /kv/a 753784 83 144
+rust / 771860 81 140
+rust rss 5072
+blood /health 910076 72 187
+blood /kv/a 886422 68 167
+blood / 921972 69 156
+blood rss 2876
+java256m /health 474228 130 197
+java256m /kv/a 474159 130 196
+java256m / 480147 128 195
+java256m rss 265896
+java512m /health 476592 130 198
+java512m /kv/a 473111 130 211
+java512m / 471768 131 197
+java512m rss 422680
+java1g /health 463864 133 198
+java1g /kv/a 469537 132 194
+java1g / 475911 131 148
+java1g rss 735728
+gort /health 841804 77 103
+gort /kv/a 781289 91 108
+gort / 859201 78 92
+gort rss 2544
+go /health 516909 92 518
+go /kv/a 510993 93 528
+go / 521767 90 515
+go rss 16288
+blood /health 909993 71 158
+blood /kv/a 887268 76 166
+blood / 919467 69 164
+blood rss 2836
+java256m /health 475865 129 195
+java256m /kv/a 475254 130 193
+java256m / 488122 126 188
+java256m rss 266540
+java512m /health 475791 130 157
+java512m /kv/a 467977 131 198
+java512m / 483224 128 172
+java512m rss 414564
+java1g /health 474807 131 161
+java1g /kv/a 472905 131 192
+java1g / 481259 129 151
+java1g rss 743160
+gort /health 839914 75 113
+gort /kv/a 782942 74 114
+gort / 867408 69 103
+gort rss 2640
+go /health 517488 92 522
+go /kv/a 511931 93 524
+go / 521441 91 512
+go rss 17684
+rust /health 772543 81 140
+rust /kv/a 754295 83 143
+rust / 771496 81 140
+rust rss 4680
+java256m /health 474395 129 199
+java256m /kv/a 478496 129 192
+java256m / 481931 128 194
+java256m rss 261944
+java512m /health 473646 130 193
+java512m /kv/a 469278 132 195
+java512m / 473819 130 193
+java512m rss 418968
+java1g /health 475633 130 193
+java1g /kv/a 474712 130 186
+java1g / 481668 129 146
+java1g rss 746420
+gort /health 843902 75 117
+gort /kv/a 784777 78 104
+gort / 869559 71 94
+gort rss 2488
+go /health 515246 92 525
+go /kv/a 511072 93 526
+go / 520780 91 515
+go rss 17896
+rust /health 772261 81 140
+rust /kv/a 766065 80 141
+rust / 770357 81 141
+rust rss 4776
+blood /health 906464 66 158
+blood /kv/a 888574 73 156
+blood / 918104 66 163
+blood rss 2852
+java512m /health 475358 129 195
+java512m /kv/a 474661 130 191
+java512m / 485056 128 162
+java512m rss 421056
+java1g /health 472118 131 191
+java1g /kv/a 468408 131 195
+java1g / 475937 130 192
+java1g rss 735660
+gort /health 842752 76 116
+gort /kv/a 785665 88 105
+gort / 860627 68 105
+gort rss 2604
+go /health 514849 93 520
+go /kv/a 510650 94 515
+go / 521197 92 505
+go rss 17356
+rust /health 770478 81 140
+rust /kv/a 750039 83 144
+rust / 770194 81 140
+rust rss 4812
+blood /health 908611 69 147
+blood /kv/a 887863 68 143
+blood / 922837 54 130
+blood rss 2840
+java256m /health 461943 132 209
+java256m /kv/a 469232 132 170
+java256m / 475650 129 198
+java256m rss 262252
