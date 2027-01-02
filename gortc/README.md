@@ -50,6 +50,7 @@ to end), flow narrowing of optionals (a checked unwrap stands in), separate comp
 - **Sharing.** A mutable field of an object other than a provably local one is touched only inside a `sync` block (`src/share.rs`); a `ref` object needs none. The may-park effect is inferred (`--effects`) and `fn[nopark]` and `cleanup()` are checked against it.
 - **No copy of a value with `cleanup()`** (it would run twice), directly or inline.
 - `let` bindings and parameters are immutable, including fields of a struct value.
+- Integer arithmetic wraps to its type, `i8` to `u16` included (C would compute those as `int`).
 - Bounds, division by zero and assertions trap with exit code 101. A run that ends with a counted object live fails with
   exit code 70: the generated `main` checks it.
 
