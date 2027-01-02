@@ -1,0 +1,17 @@
+// Arithmetic on i8, i16, u8 and u16 wraps to the type, also when the result is used before it is stored (C computes it as `int`)
+package t
+fn neg(x: i8): i8 { return -x }
+fn main() {
+    println(str(-128 as i8) + " " + str((-128) as i8))
+    let m: i8 = -128
+    println(str(-m) + " " + str(neg(m)) + " " + str(m / (-1 as i8)) + " " + str(m - (1 as i8)))
+    let x: i8 = 127
+    println(str(x + (1 as i8)) + " " + str(x * x) + " " + str((x + (1 as i8)) > x) + " " + str((x + (1 as i8)) as i64))
+    let u: u8 = 200
+    println(str(u + u) + " " + str((u + u) / (2 as u8)) + " " + str(u * u))
+    let z: u8 = 0
+    println(str(z - (1 as u8)) + " " + str((z - (1 as u8)) as i64))
+    let w: u16 = 65535
+    let s: i16 = 32767
+    println(str(w + (1 as u16)) + " " + str(w * w) + " " + str(s + (1 as i16)))
+}
