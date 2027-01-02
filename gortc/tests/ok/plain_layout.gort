@@ -1,0 +1,44 @@
+// One struct as a `ref` object (4-byte count) and as a `shared` one (16-byte entry with a lock), in sizes around the smallest body the
+// plain layout uses, allocated past one chunk, dropped and made again so freed slots are reused.
+package plain_layout
+struct Tiny { b: bool }
+struct Odd { a: i64, b: i64, c: bool }
+struct Node { v: i64, next: ref Node? }
+struct Bag { t: ref Tiny, o: ref Odd, next: ref Bag? }
+struct Big { s: String, t: Tiny, xs: Array<i64> }
+
+fn chain(n: usize): ref Node {
+    ref Node head = new Node { v: 0 }
+    for (i in 1..n) { head = new Node { v: i as i64, next: head } }
+    return head
+}
+fn sum(n: ref Node): i64 {
+    var t: i64 = 0
+    ref Node? p = n
+    while (p != null) { t += p.v; p = p.next }
+    return t
+}
+fn fill(n: usize): ref Bag {
+    ref Bag head = new Bag { t: new Tiny { b: true }, o: new Odd { c: false } }
+    for (i in 1..n) { head = new Bag { t: new Tiny { b: i % 3 == 0 }, o: new Odd { a: i as i64, b: 2 * (i as i64), c: i % 2 == 0 }, next: head } }
+    return head
+}
+fn main() {
+    for (round in 0..3) { println(sum(chain(2000))) }
+    ref Bag bag = fill(5000)
+    var n: i64 = 0
+    ref Bag? p = bag
+    while (p != null) {
+        if (p.t.b) { n += 1 }
+        if (p.o.c) { n += p.o.b - p.o.a }
+        p = p.next
+    }
+    println(n)
+    ref Odd mine = new Odd { a: 1, b: 2, c: true }
+    shared Odd ours = new Odd { a: 3, b: 4, c: false }
+    sync (writes ours) { ours.a = 5 }
+    sync (reads ours) { println(mine.a + mine.b + ours.a + ours.b) }
+    ref Big g = new Big { s: "big" + str(7), t: Tiny { b: true }, xs: [1, 2, 3] }
+    println(g.s)
+    println(g.xs[2])
+}

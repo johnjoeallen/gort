@@ -1,6 +1,6 @@
 # Full comparison: Gort, Goose, Blood, Rust, Go, C++ and Java 25
 
-Current gortc, rerun after the last commit (typed chunk arenas, array-header pool, size-class pool for string data and array runs, `region struct`). One machine, servers and programs pinned to cores, medians. [Blood](https://github.com/anomalyco/blood) 0.0.28 (pre-alpha, clang 19, default release build: overflow checks on, CPU `x86-64-v3`) was added on 2026-12-30, and both tables were rerun then with gortc at `a85b0b2`; the other languages' binary-trees binaries are the earlier builds. The HTTP table was rerun on 2027-01-01 with the full Blood port. Reproduce with `bench/goose/others/blood/build.sh` then `bench/goose/others/run_all.sh` (binary-trees) and `bench/run_http_mid_cmp.sh` (HTTP).
+Current gortc, rerun after the last commit (typed chunk arenas, array-header pool, size-class pool for string data and array runs, `region struct`). One machine, servers and programs pinned to cores, medians. [Blood](https://github.com/anomalyco/blood) 0.0.28 (pre-alpha, clang 19, default release build: overflow checks on, CPU `x86-64-v3`) was added on 2026-12-30, and both tables were rerun then with gortc at `a85b0b2`; the other languages' binary-trees binaries are the earlier builds. The HTTP table was rerun on 2027-01-01 with the full Blood port. The two Gort binary-trees rows were rerun on 2027-01-02 (built with `GORTC_OPT=-O2`) after `ref` objects got a 4-byte count and chunks came from contiguous blocks; the HTTP table was not rerun, since three alternating runs of the old and new compiler's server on `/kv/a` and `/` showed no measurable difference in throughput or memory. Reproduce with `bench/goose/others/blood/build.sh` then `bench/goose/others/run_all.sh` (binary-trees) and `bench/run_http_mid_cmp.sh` (HTTP).
 
 ## Binary-trees, depth 17 (one core, median of 7, output identical for every variant)
 
@@ -9,7 +9,7 @@ Each node its own object (the like-for-like group for Gort's counted `ref`):
 | Language | Time | Peak memory | Source |
 |---|---|---|---|
 | Java 25 objects, -Xmx256m / 512m / 1g | 80 / 90 / 90 ms | 129 / 200 / 335 MB | [BinTrees.java](../goose/others/java/BinTrees.java) (`obj`) |
-| **Gort, counted `ref` per node** | **140 ms** | **19.4 MB** | [bintrees.gort](../goose/bintrees.gort) |
+| **Gort, counted `ref` per node** | **140 ms** | **11.4 MB** | [bintrees.gort](../goose/bintrees.gort) |
 | Blood `Box` | 150 ms | 9.7 MB | [bintrees_box.blood](../goose/others/blood/bintrees_box.blood) |
 | C++ new/delete | 230 ms | 19.5 MB | [bintrees.cpp](../goose/others/bintrees.cpp) (`VARIANT 0`), [Goose original](https://github.com/aardappel/goose/blob/6259e6baa51f3f733e1f8fdcba9dd123259e9aea/bench/cpp/bintrees.cpp) |
 | Rust `Box` | 260 ms | 17.8 MB | [bintrees_box.rs](../goose/others/bintrees_box.rs), [Goose original](https://github.com/aardappel/goose/blob/6259e6baa51f3f733e1f8fdcba9dd123259e9aea/bench/rust/bintrees_box.rs) |
@@ -22,7 +22,7 @@ Whole tree released at once (arena or region):
 | Goose (bump pool) | 20 ms | 8.3 MB | [bintrees.goose](https://github.com/aardappel/goose/blob/6259e6baa51f3f733e1f8fdcba9dd123259e9aea/bench/goose/bintrees.goose) |
 | C++ vector arena | 40 ms | 11.0 MB | [bintrees.cpp](../goose/others/bintrees.cpp) (`VARIANT 1`) |
 | Rust Vec arena | 40 ms | 8.1 MB | [bintrees_arena.rs](../goose/others/bintrees_arena.rs), [Goose original](https://github.com/aardappel/goose/blob/6259e6baa51f3f733e1f8fdcba9dd123259e9aea/bench/rust/bintrees_arena.rs) |
-| **Gort, `region struct`** | **50 ms** | **10.4 MB** | [bintrees_region.gort](../goose/bintrees_region.gort) |
+| **Gort, `region struct`** | **50 ms** | **9.4 MB** | [bintrees_region.gort](../goose/bintrees_region.gort) |
 | Blood `Vec` arena | 50 ms | 7.6 MB | [bintrees_arena.blood](../goose/others/blood/bintrees_arena.blood) |
 | Go slice arena | 60 ms | 17.6 MB | [go_arena/main.go](../goose/others/go_arena/main.go) |
 | Java int arrays, -Xmx256m | 90 ms | 62 MB | [BinTrees.java](../goose/others/java/BinTrees.java) (`arena`) |
@@ -30,7 +30,7 @@ Whole tree released at once (arena or region):
 A region struct is the closest Gort comes to the arena rows while keeping counted handles and safe sharing out of the region: it is 2.8x faster than its own counted `ref`, within 10 ms of the C++ and Rust vector arenas, and 2.5x behind Goose.
 `time` reports 10 ms steps and includes process and JVM start-up, so differences of 10 ms are noise.
 
-Blood's `Box` version is within 10 ms of Gort's counted `ref` and uses half the memory of the other one-object-per-node programs (I have not looked into why).
+Blood's `Box` version is within 10 ms of Gort's counted `ref` and uses the least memory of the one-object-per-node programs: a `Box` has one owner and no count, and a node costs about 16 bytes, the size of its two pointers. Gort's node is the same 16 bytes and a 4-byte count. It was 19.4 MB when every object had a 16-byte count entry (8 MB of the peak's 524,287 nodes) and chunks came from `aligned_alloc`, whose bookkeeping cost up to two extra pages per 64 KB chunk (1.8 MB). The smaller count costs about 3% in time on this program (143 to 147 ms, median of 25), from the check that keeps a full count from wrapping.
 
 ## fib(42), naive recursion (one core, median of 5, in-process time)
 

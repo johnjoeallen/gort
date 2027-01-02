@@ -69,5 +69,7 @@ to end), flow narrowing of optionals (a checked unwrap stands in), separate comp
 | `tests/{ok,err,trap,warn,infer}`, `tests/aspect/{ok,err}` | programs with expected output, rejections, traps, warnings, inference results |
 
 `gort_rt0.h` reaches a counted object's control block only through `GORT_CTL`, `gort_new`, `gort_retain`,
-`gort_release_last` and `gort_free`. The compiler keeps a 16-byte header before the body; the layout D18 prefers (a control
-section in the chunk, benchmark B18) can replace it in that one file.
+`gort_release_last` and `gort_free` when it is an `extern` struct (a 16-byte header before the body). An ordinary struct lives in a typed
+chunk, with its count entry apart from its body, in one of two layouts with their own C handle types. A `shared` object (`G_T_h`) has a
+16-byte entry with an atomic count and the lock. A `ref` object (`G_T_h_p`) has a 4-byte count and nothing else. That count sticks at
+4,294,967,295: such an object is never freed, its `cleanup()` does not run, and the program prints a warning once.
