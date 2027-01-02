@@ -1174,6 +1174,10 @@
 <td>A lock is free until acquisitions on one lock near a ceiling of about 3-6M/s; pools keep database-bound services under 10% of it. Hit paths and in-memory services can reach it, and striping fixes the measured cases. Borrowed reads can be adopted later with no source change because escaping borrows are auto-promoted. See <a href="../architecture/contention/">contention budget</a>.</td>
 </tr>
 <tr>
+<td>A <code>ref</code> (unshared) object of an ordinary struct has a 32-bit count as its whole count entry; a <code>shared</code> one keeps the 16-byte entry with the lock. The count sticks at its maximum, with a warning, and the object is then never freed</td>
+<td>Binary-trees peak 19.4 -&gt; 11.4 MB (with contiguous chunks) for about 3% more time (<a href="https://github.com/johnjoeallen/gort/blob/main/bench/results/full_comparison.md">comparison</a>). 16 bits would save 2 more bytes per object, but 65,535 refs to one object is easy to reach. The limit needs about 32 GB of handles to one object. A weak count for <code>ref</code> objects needs a place of its own when <code>WeakRef</code> is built.</td>
+</tr>
+<tr>
 <td>C stays the backend</td>
 <td>Under the module architecture too.</td>
 </tr>
