@@ -2165,7 +2165,7 @@ secured {
 </tr>
 </tbody>
 </table>
-<p>One workload is still slower in an arena: appending 20M bytes to one array takes 37 ms against 29 ms at <code>-O1</code>, before and after. It has not been looked into.</p>
+<p>Appending 20M bytes to one array was still slower in an arena (37 against 29 ms at <code>-O1</code>), but not because of the arena: the ordinary heap took 40 ms at <code>-O2</code>, and the same <code>-O1</code> program sometimes 37. Each append was a call that called <code>memcpy</code> for one element. It is now inline while there is room: 11 to 18 ms in every mode at <code>-O1</code> and <code>-O2</code>, and which mode gets which end of that range changes between runs. An arena also no longer clears an array run over 64 KB before the array fills it (0.7 ms of the 37).</p>
 <p><strong>Memory and fragmentation.</strong></p>
 <ul>
 <li><em><code>heap</code> and <code>secured</code>:</em> sizes are rounded to powers of two from 32 B to 64 KB (up to half of a piece unused), and a freed piece serves only its own size class or object type. The ordinary allocator rounds the same way and never returns its 64 KB chunks.</li>
