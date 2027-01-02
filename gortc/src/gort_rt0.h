@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <sched.h>
+#include <sys/mman.h>
 #include <pthread.h>
 #include <time.h>
 #include <errno.h>
@@ -21,6 +22,7 @@
 
 typedef struct { size_t strong; uint32_t weak; uint32_t lock; } gort_ctl;   /* `lock`: the sync/mutate word, 0 free, bit 31 writer, else the reader count */
 #define GORT_CTL(p) (((gort_ctl *)(p)) - 1)
+typedef uint32_t gort_pcount;   /* the whole count entry of a `ref` (unshared) object of an ordinary struct: see "plain layout" below */
 
 /* live heap objects (counted objects, heap strings, arrays); main() checks that it is zero at exit */
 
@@ -78,11 +80,19 @@ static inline size_t gort_chk(size_t i, size_t len) {
 typedef struct { void *head, *full; int n, limit; } gort_cache;    /* this thread's: the list in use, a spare full batch; `limit` is 0 until the thread has enrolled */
 typedef struct { void *batches; } gort_shared;
 typedef struct gort_arena {
-    gort_cache c; gort_ctl *cur, *end; gort_shared *shared; int batch; bool listed; struct gort_arena *next;
+    gort_cache c; char *cur, *end; gort_shared *shared; int batch; bool listed; struct gort_arena *next;
+    uint32_t off, stride;                     /* plain layout only (see gort_pnew): where the bodies start and how far apart they are; 0 for the shared layout */
     uint32_t slot;
 } gort_arena;
+#if defined(__SANITIZE_ADDRESS__)
+/* a free body of the plain layout is poisoned whole, links included: only these may look */
+static __attribute__((noinline, no_sanitize_address)) void *gort_link(void *p, int i) { return ((void **)p)[i]; }
+static __attribute__((noinline, no_sanitize_address)) void gort_link_set(void *p, int i, void *v) { ((void **)p)[i] = v; }
+#else
+static inline void *gort_link(void *p, int i) { return ((void **)p)[i]; }
+static inline void gort_link_set(void *p, int i, void *v) { ((void **)p)[i] = v; }
+#endif
 #ifdef GORT_SECURED
-#include <sys/mman.h>
 #if defined(__SANITIZE_ADDRESS__)
 #include <sanitizer/asan_interface.h>
 #define GORT_SEC_POISON(p, n) ASAN_POISON_MEMORY_REGION((p), (n))
@@ -98,7 +108,7 @@ typedef struct gort_arena {
 #define GORT_SEC_CACHE 64              /* units a thread keeps for its next arena, so entering a block takes no lock */
 enum { GORT_ARENA_SECURED, GORT_ARENA_HEAP, GORT_ARENA_STACK };
 typedef struct { uint32_t first, n; } gort_sec_run;
-typedef struct { const void *key; char *cur, *end; void *freeh; size_t n, size; char *high; } gort_sec_typed;  /* `high`: how far `cur` got before a rewind */
+typedef struct { const void *key; char *cur, *end; void *freeh; size_t n, size, esz; char *high; } gort_sec_typed;  /* `esz`: bytes per count entry; `high`: how far `cur` got before a rewind */
 typedef struct gort_sec {
     char *cur, *end;                                       /* the bump chunk for everything that is not a typed or region chunk */
     struct gort_sec *up;                                   /* the arena around this one, or NULL for the ordinary heap */
@@ -309,7 +319,7 @@ static inline __attribute__((always_inline)) gort_ctl *gort_sec_entry(gort_arena
     if (t->cur == t->end) {
         char *c = gort_sec_units(s, 1);
         t->cur = c + hdr; t->end = t->cur + n * sizeof(gort_ctl);
-        t->n = n; t->size = size; t->high = t->cur;
+        t->n = n; t->size = size; t->esz = sizeof(gort_ctl); t->high = t->cur;
     }
     h = (gort_ctl *)t->cur; t->cur += sizeof(gort_ctl);
     return h;
@@ -319,6 +329,30 @@ static inline __attribute__((always_inline)) void gort_sec_efree(gort_arena *key
     if (s != gort_sec_cur || s->stack) return;
     gort_sec_typed *t = gort_sec_type(s, key);
     h->strong = (size_t)t->freeh; t->freeh = h;
+}
+/* the same two for the plain layout: entries of 4 bytes, and a free slot is linked through its body (`freeh` is a body) */
+static inline __attribute__((always_inline)) gort_pcount *gort_sec_pentry(gort_arena *key, size_t hdr, size_t n, size_t off, size_t stride) {
+    gort_sec *s = gort_sec_cur;
+    gort_sec_typed *t = gort_sec_type(s, key);
+    char *b = (char *)t->freeh;
+    if (b) {
+        t->freeh = gort_link(b, 0);
+        char *c = (char *)((uintptr_t)b & ~(uintptr_t)(GORT_SEC_UNIT - 1));
+        return (gort_pcount *)(c + hdr) + (size_t)(b - c - off) / stride;
+    }
+    if (t->cur == t->end) {
+        char *c = gort_sec_units(s, 1);
+        t->cur = c + hdr; t->end = t->cur + n * sizeof(gort_pcount);
+        t->n = n; t->size = stride; t->esz = sizeof(gort_pcount); t->high = t->cur;
+    }
+    gort_pcount *h = (gort_pcount *)t->cur; t->cur += sizeof(gort_pcount);
+    return h;
+}
+static inline __attribute__((always_inline)) void gort_sec_pefree(gort_arena *key, void *h, void *body) {
+    gort_sec *s = gort_sec_owner[gort_sec_unit_of(h)];
+    if (s != gort_sec_cur || s->stack) return;
+    gort_sec_typed *t = gort_sec_type(s, key);
+    gort_link_set(body, 0, t->freeh); t->freeh = body;
 }
 /* is `p` in a stack arena? Only programs with a `stack` block ask. */
 #ifdef GORT_STACKS
@@ -331,12 +365,12 @@ static bool gort_sec_owns(const gort_sec *s, const void *p) { return gort_is_sec
 /* an open typed chunk: the header, the count entries handed out, and as many bodies; the rest was never written */
 static void gort_sec_wipe_typed(gort_sec_typed *t) {
     if (!t->cur) return;
-    char *bodies = t->end, *entries = t->end - t->n * sizeof(gort_ctl);
+    char *bodies = (char *)(((uintptr_t)t->end + 15) & ~(uintptr_t)15), *entries = t->end - t->n * t->esz;
     char *chunk = (char *)gort_sec_base + gort_sec_unit_of(entries) * GORT_SEC_UNIT;
     size_t used = (size_t)((t->cur > t->high ? t->cur : t->high) - entries);
     GORT_SEC_UNPOISON(chunk, GORT_SEC_UNIT);
     gort_sec_zero(chunk, (size_t)(entries - chunk) + used);
-    gort_sec_zero(bodies, used / sizeof(gort_ctl) * t->size);
+    gort_sec_zero(bodies, used / t->esz * t->size);
     gort_sec_high[gort_sec_unit_of(chunk)] = 0;
 }
 static void gort_sec_end(gort_sec *s) {
@@ -366,6 +400,8 @@ static inline void gort_sec_resume(gort_sec *s) { gort_sec_cur = s; }
 #define gort_sec_pool_alloc(n) NULL
 #define gort_sec_pool_free(p, n) ((void)0)
 #define gort_sec_entry(key, hdr, n, size) NULL
+#define gort_sec_pentry(key, hdr, n, off, stride) NULL
+#define gort_sec_pefree(key, h, body) ((void)0)
 #define gort_is_stack(p) 0
 #define gort_sec_efree(key, h, body, size) ((void)0)
 #define GORT_SEC_COUNT(p, d) ((void)0)
@@ -657,6 +693,34 @@ static inline void gort_free(void *p) { GORT_SEC_COUNT(p, -1); if (!gort_is_sec(
 #define GORT_POISON(p, n) ((void)0)
 #define GORT_UNPOISON(p, n) ((void)0)
 #endif
+/* A 64 KB-aligned chunk for typed objects or a region. Chunks are cut from 4 MB blocks: aligned_alloc puts its own bookkeeping between two aligned
+ * chunks, which costs up to two more resident pages for each. The unused rest of a block is address space only, never touched; the blocks opt out
+ * of transparent huge pages so that stays true. Never returned to the system. */
+#define GORT_BLOCK (64 * (size_t)GORT_CHUNK)
+static __attribute__((noinline)) char *gort_chunk_new(void) {
+    char *c;
+#if defined(__SANITIZE_ADDRESS__) || defined(GORT_LIBC_ALLOC)
+    c = (char *)aligned_alloc(GORT_CHUNK, GORT_CHUNK);              /* the leak checker looks for pointers only in memory it gave out */
+    if (!c) gort_trap("out of memory");
+#else
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    static char *cur, *end;
+    pthread_mutex_lock(&mu);
+    if (cur == end) {
+        char *m = (char *)mmap(NULL, GORT_BLOCK + GORT_CHUNK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (m == MAP_FAILED) { pthread_mutex_unlock(&mu); gort_trap("out of memory"); }
+        cur = (char *)(((uintptr_t)m + GORT_CHUNK - 1) & ~(uintptr_t)(GORT_CHUNK - 1)); end = cur + GORT_BLOCK;
+        if (cur > m) munmap(m, (size_t)(cur - m));
+        if (m + GORT_CHUNK > cur) munmap(end, (size_t)(m + GORT_CHUNK - cur));
+#ifdef MADV_NOHUGEPAGE
+        madvise(cur, GORT_BLOCK, MADV_NOHUGEPAGE);
+#endif
+    }
+    c = cur; cur += GORT_CHUNK;
+    pthread_mutex_unlock(&mu);
+#endif
+    return c;
+}
 /* ---- free lists ----------------------------------------------------------------------------------------------------------------------------
  * The thread that drops the last handle is often not the one that allocated: a handle passed to another worker, or a value in a shared object that
  * another worker overwrites. A freed piece goes on the freeing thread's list, and one that only frees would keep every piece while the allocating
@@ -666,7 +730,7 @@ static inline void gort_free(void *p) { GORT_SEC_COUNT(p, -1); if (!gort_is_sec(
 static pthread_mutex_t gort_shared_mu = PTHREAD_MUTEX_INITIALIZER;
 static void gort_shared_put(gort_shared *sh, void *batch) {
     pthread_mutex_lock(&gort_shared_mu);
-    ((void **)batch)[1] = sh->batches;
+    gort_link_set(batch, 1, sh->batches);
     __atomic_store_n(&sh->batches, batch, __ATOMIC_RELAXED);
     pthread_mutex_unlock(&gort_shared_mu);
 }
@@ -684,7 +748,7 @@ static __attribute__((noinline)) void gort_cache_slow(gort_cache *c, gort_shared
 }
 /* One comparison, and the rest a tail call: this is inlined into the recursive release of a list, where a larger frame limits its length. */
 static inline void gort_cache_put(gort_cache *c, gort_shared *sh, int batch, gort_arena *a, void *p) {
-    *(void **)p = c->head; c->head = p;
+    gort_link_set(p, 0, c->head); c->head = p;
     if (__builtin_expect(++c->n >= c->limit, 0)) gort_cache_slow(c, sh, batch, a);
 }
 /* the list in use is empty: the spare, or a shared batch, or NULL. A batch from a thread that exited may be short; `n` is then high, which only
@@ -695,15 +759,15 @@ static __attribute__((noinline)) void *gort_cache_refill(gort_cache *c, gort_sha
     else if (__atomic_load_n(&sh->batches, __ATOMIC_RELAXED)) {
         pthread_mutex_lock(&gort_shared_mu);
         p = sh->batches;
-        if (p) __atomic_store_n(&sh->batches, ((void **)p)[1], __ATOMIC_RELAXED);
+        if (p) __atomic_store_n(&sh->batches, gort_link(p, 1), __ATOMIC_RELAXED);
         pthread_mutex_unlock(&gort_shared_mu);
     }
-    if (p) { c->head = *(void **)p; c->n = batch; }
+    if (p) { c->head = gort_link(p, 0); c->n = batch; }
     return p;
 }
 static inline void *gort_cache_get(gort_cache *c, gort_shared *sh, int batch) {
     void *p = c->head;
-    if (__builtin_expect(p != NULL, 1)) { c->head = *(void **)p; c->n--; return p; }
+    if (__builtin_expect(p != NULL, 1)) { c->head = gort_link(p, 0); c->n--; return p; }
     return gort_cache_refill(c, sh, batch);
 }
 /* a thread that exits gives everything it holds to the others */
@@ -737,11 +801,9 @@ static inline void *gort_anew(gort_arena *a, size_t n, size_t size) {
     else if (!(h = (gort_ctl *)gort_cache_get(&a->c, a->shared, a->batch))) {
         if (a->cur == a->end) {
             gort_arena_list(a);
-            char *c = (char *)aligned_alloc(GORT_CHUNK, GORT_CHUNK);
-            if (!c) gort_trap("out of memory");
-            a->cur = (gort_ctl *)(c + GORT_CHDR); a->end = a->cur + n;
+            a->cur = gort_chunk_new() + GORT_CHDR; a->end = a->cur + n * sizeof(gort_ctl);
         }
-        h = a->cur++;
+        h = (gort_ctl *)a->cur; a->cur += sizeof(gort_ctl);
     }
     h->strong = 1; h->weak = 0; h->lock = 0;
     gort_tlc_add(1);
@@ -768,8 +830,82 @@ static inline bool gort_crelease_last(void *h) { return __atomic_sub_fetch(&((go
 #define gort_cretain_p gort_cretain
 #define gort_crelease_last_p gort_crelease_last
 #else
-static inline void *gort_cretain_p(void *h) { if (h) ((gort_ctl *)h)->strong++; return h; }
-static inline bool gort_crelease_last_p(void *h) { return --((gort_ctl *)h)->strong == 0; }
+/* ---- plain layout: a `ref` object of an ordinary struct ----
+ * One thread holds every handle and there is no lock, so the count entry is a 4-byte count and nothing else:
+ *     [64-byte header][N counts, 4 bytes each][padding to 16][N bodies]
+ * The handle is the address of the count, as above, but it has its own C type (G_T_h_p): the compiler knows at every use which layout it has.
+ * A free slot is linked through its body, so bodies are at least 16 bytes apart and 8-byte aligned (GORT_PSTRIDE); `gort_cache` holds bodies.
+ * A count that reaches GORT_PCOUNT_MAX stays there: the object is never freed (and a warning says so), since a wrapped count would free it in use. */
+#ifndef GORT_PCOUNT_MAX
+#define GORT_PCOUNT_MAX UINT32_MAX
+#endif
+#define GORT_PSTRIDE(size) ((size) < 16 ? (size_t)16 : ((size_t)(size) + 7) & ~(size_t)7)
+#define GORT_PSTRIDE_A(size, align) ((GORT_PSTRIDE(size) + (align) - 1) & ~((size_t)(align) - 1))
+#define GORT_PN(stride) ((GORT_CHUNK - GORT_CHDR - 12) / (sizeof(gort_pcount) + (stride)))
+#define GORT_POFF(n) ((GORT_CHDR + (n) * sizeof(gort_pcount) + 15) & ~(size_t)15)
+static __attribute__((noinline, cold)) void gort_pcount_stick(gort_pcount *c) {
+    static int warned;
+    *c = GORT_PCOUNT_MAX;
+    if (!__atomic_exchange_n(&warned, 1, __ATOMIC_RELAXED))
+        fprintf(stderr, "gort: warning: an object reached %lu refs, the most a `ref` object can count: it will never be freed\n", (unsigned long)GORT_PCOUNT_MAX);
+}
+static inline void *gort_cretain_p(void *h) {
+    if (h) {
+        gort_pcount *c = (gort_pcount *)h, n = *c;
+        if (__builtin_expect(n >= GORT_PCOUNT_MAX - 1, 0)) gort_pcount_stick(c); else *c = n + 1;
+    }
+    return h;
+}
+static inline bool gort_crelease_last_p(void *h) {
+    gort_pcount *c = (gort_pcount *)h, n = *c;
+    if (__builtin_expect(n == GORT_PCOUNT_MAX, 0)) return false;
+    *c = n - 1;
+    return n == 1;
+}
+#ifdef GORT_LIBC_ALLOC
+static inline void *gort_pbody(void *h, size_t off, size_t stride) { return (char *)h + 16; }
+static inline void *gort_pnew(gort_arena *a, size_t n, size_t off, size_t stride, size_t size, void **body) {
+    gort_pcount *h = (gort_pcount *)malloc(16 + size);
+    if (!h) gort_trap("out of memory");
+    *h = 1; *body = (char *)h + 16;
+    gort_tlc_add(1);
+    return h;
+}
+static inline void gort_pfree(gort_arena *a, void *h, void *body, size_t size) { free(h); gort_tlc_add(-1); }
+#else
+static inline void *gort_pbody(void *h, size_t off, size_t stride) {
+    uintptr_t x = (uintptr_t)h, base = x & ~(uintptr_t)(GORT_CHUNK - 1);
+    return (char *)base + off + ((x - base - GORT_CHDR) / sizeof(gort_pcount)) * stride;
+}
+/* a new object: its handle, and its body (not zeroed) in `*body` */
+static inline void *gort_pnew(gort_arena *a, size_t n, size_t off, size_t stride, size_t size, void **body) {
+    gort_pcount *h; char *b;
+    if (GORT_IN_SEC) { h = gort_sec_pentry(a, GORT_CHDR, n, off, stride); b = (char *)gort_pbody(h, off, stride); }
+    else if ((b = (char *)gort_cache_get(&a->c, a->shared, a->batch))) {
+        char *c = (char *)((uintptr_t)b & ~(uintptr_t)(GORT_CHUNK - 1));
+        h = (gort_pcount *)(c + GORT_CHDR) + (size_t)(b - c - off) / stride;
+    } else {
+        if (a->cur == a->end) {
+            gort_arena_list(a);
+            a->cur = gort_chunk_new() + GORT_CHDR; a->end = a->cur + n * sizeof(gort_pcount);
+        }
+        h = (gort_pcount *)a->cur; a->cur += sizeof(gort_pcount);
+        b = (char *)gort_pbody(h, off, stride);
+    }
+    GORT_UNPOISON(b, size);
+    *h = 1; *body = b;
+    gort_tlc_add(1);
+    GORT_SEC_COUNT(h, 1);
+    return h;
+}
+static inline void gort_pfree(gort_arena *a, void *h, void *body, size_t size) {
+    GORT_SEC_COUNT(h, -1);
+    gort_tlc_add(-1);
+    GORT_POISON(body, size);
+    if (gort_is_sec(h)) { gort_sec_pefree(a, h, body); return; }
+    gort_cache_put(&a->c, a->shared, a->batch, a, body);
+}
+#endif
 #endif
 
 /* ---- String: immutable bytes, counted. A literal is permanent: its count is never touched. ---- */
@@ -930,7 +1066,7 @@ static void *gort_rg_new_obj(size_t size) {
         else
 #endif
         if (c) gort_rg_chunks = c->next;
-        else { c = (gort_rchunk *)aligned_alloc(GORT_CHUNK, GORT_CHUNK); if (!c) gort_trap("out of memory"); }
+        else c = (gort_rchunk *)gort_chunk_new();
         c->rg = r; c->next = NULL;
         if (r->tail) r->tail->next = c; else r->head = c;
         r->tail = c;
@@ -967,7 +1103,7 @@ static void gort_mark_back(gort_mark *m) {
         gort_sec_typed *t = &s->typed[i];
         if (i < m->ntyped && m->tcur[i] && m->tend[i] == t->end) { if (t->cur > t->high) t->high = t->cur; t->cur = m->tcur[i]; }
         else if (i < m->ntyped && m->tcur[i]) { t->cur = m->tcur[i]; t->end = m->tend[i]; t->high = t->end; }  /* that chunk was filled */
-        else if (t->cur) { if (t->cur > t->high) t->high = t->cur; t->cur = t->end - t->n * sizeof(gort_ctl); } /* new since the mark: empty it */
+        else if (t->cur) { if (t->cur > t->high) t->high = t->cur; t->cur = t->end - t->n * t->esz; } /* new since the mark: empty it */
     }
     if (m->cur && m->end == s->end) { GORT_SEC_POISON(m->cur, (size_t)(s->cur - m->cur)); s->cur = m->cur; }
     else if (m->cur) { s->cur = m->cur; s->end = m->end; }
@@ -1086,7 +1222,11 @@ static void gort_thread_exit(void *unused) {
     for (; gort_as_cur && gort_as_cur + GORT_ASLOT <= gort_as_end; gort_as_cur += GORT_ASLOT) gort_cache_put(&gort_as_free, &gort_as_shared, GORT_AS_BATCH, NULL, gort_as_cur);
     gort_cache_flush(&gort_as_free, &gort_as_shared);
     for (gort_arena *a = gort_arenas; a; a = a->next) {
-        while (a->cur != a->end) gort_cache_put(&a->c, a->shared, a->batch, a, a->cur++);
+#ifndef GORT_ATOMIC_REFS
+        if (a->stride) for (; a->cur != a->end; a->cur += sizeof(gort_pcount)) gort_cache_put(&a->c, a->shared, a->batch, a, gort_pbody(a->cur, a->off, a->stride));
+        else
+#endif
+        for (; a->cur != a->end; a->cur += sizeof(gort_ctl)) gort_cache_put(&a->c, a->shared, a->batch, a, a->cur);
         gort_cache_flush(&a->c, a->shared);
         a->listed = false;
     }

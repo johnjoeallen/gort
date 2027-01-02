@@ -10,8 +10,8 @@ Latest figures (2026-12-30, the same as [`full_comparison.md`](full_comparison.m
 | workload | Gort | Goose | Goose ahead by |
 |---|---|---|---|
 | fib(42), naive recursion | 212 ms | 1 ms | ~200x |
-| binary-trees, depth 17, counted `ref` per node | 140 ms, 19.4 MB peak | 20 ms, 8.3 MB peak | 7x, 2.3x less memory |
-| binary-trees, depth 17, `region struct` | 50 ms, 10.4 MB peak | 20 ms, 8.3 MB peak | 2.5x, 1.3x less memory |
+| binary-trees, depth 17, counted `ref` per node | 140 ms, 11.4 MB peak | 20 ms, 8.3 MB peak | 7x, 1.4x less memory |
+| binary-trees, depth 17, `region struct` | 50 ms, 9.4 MB peak | 20 ms, 8.3 MB peak | 2.5x, 1.1x less memory |
 
 The sections from "Arena prototypes" on are a record of the work as it happened, so their figures are those measured at each step, except the every-language table, which is current.
 
@@ -67,12 +67,12 @@ Sources are in `bench/goose/others/` (C++ and Rust are Goose's own, with the dep
 | Goose (bump pool per tree) | 20 ms | 8.3 MB |
 | C++ vector arena (index children) | 40 ms | 11.0 MB |
 | Rust Vec arena (index children) | 40 ms | 8.1 MB |
-| **Gort (`region struct`)** | **50 ms** | **10.4 MB** |
+| **Gort (`region struct`)** | **50 ms** | **9.4 MB** |
 | Blood `Vec` arena | 50 ms | 7.6 MB |
 | Go slice arena (index children) | 60 ms | 17.6 MB |
 | Java 25 objects, -Xmx256m / 512m / 1g | 80 / 90 / 90 ms | 129 / 200 / 335 MB |
 | Java 25 int arrays, -Xmx256m | 90 ms | 62 MB |
-| **Gort (gortc, counted `ref` per node)** | **140 ms** | **19.4 MB** |
+| **Gort (gortc, counted `ref` per node)** | **140 ms** | **11.4 MB** |
 | Blood `Box` per node | 150 ms | 9.7 MB |
 | C++ new/delete per node | 230 ms | 19.5 MB |
 | Rust `Box` per node | 260 ms | 17.8 MB |

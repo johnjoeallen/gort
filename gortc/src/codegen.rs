@@ -150,10 +150,10 @@ fn sec_export(prog: &Program) -> String {
         if !s.is_exception || s.cleanup.is_some() || !s.fields.iter().all(|f| crate::secure::can_copy_out(prog, &f.ty)) {
             continue;
         }
-        let h = hty(prog, sid);
-        c.push_str(&format!("    case {}: {{\n        {} src = ({})gort_exc.obj;\n        gort_sec_cur = b->outer;\n        {} dst = {};\n", sid + 1, h, h, h, new_obj(prog, sid)));
+        let h = hty(prog, sid, &Share::Shared);
+        c.push_str(&format!("    case {}: {{\n        {} src = ({})gort_exc.obj;\n        gort_sec_cur = b->outer;\n        {} dst = {};\n", sid + 1, h, h, h, new_obj(prog, sid, &Share::Shared)));
         for f in &s.fields {
-            let (from, to) = (format!("{}->{}", body_of(prog, sid, "src"), field_c(&f.name)), format!("{}->{}", body_of(prog, sid, "dst"), field_c(&f.name)));
+            let (from, to) = (format!("{}->{}", body_of(prog, sid, &Share::Shared, "src"), field_c(&f.name)), format!("{}->{}", body_of(prog, sid, &Share::Shared, "dst"), field_c(&f.name)));
             let (ty, opt) = match &f.ty {
                 Ty::Opt(i) if i.is_handle() => (&**i, true),
                 t => (t, false),
@@ -233,7 +233,7 @@ impl<'a> Gen<'a> {
         for s in &self.prog.structs {
             out.push_str(&format!("typedef struct G_{0} G_{0};\n", s.name));
             if !s.is_extern && !s.region {
-                out.push_str(&format!("typedef struct G_{0}_h G_{0}_h;\n", s.name));
+                out.push_str(&format!("typedef struct G_{0}_h G_{0}_h;\ntypedef struct G_{0}_h_p G_{0}_h_p;\n", s.name));
             }
         }
         let n = self.prog.structs.len();
@@ -276,6 +276,19 @@ static __thread gort_arena G_{n}_ar = {{ .shared = &G_{n}_sh, .batch = G_{n}_N }
 static inline G_{n} *G_{n}_body(G_{n}_h *h) {{ return (G_{n} *)gort_abody((void *)h, GORT_CHDR + G_{n}_N * sizeof(gort_ctl), sizeof(G_{n})); }}\n\
 static inline G_{n}_h *G_{n}_new(void) {{ G_{n}_h *h = (G_{n}_h *)gort_anew(&G_{n}_ar, G_{n}_N, sizeof(G_{n})); GORT_UNPOISON(G_{n}_body(h), sizeof(G_{n})); memset(G_{n}_body(h), 0, sizeof(G_{n})); return h; }}\n\
 static inline void G_{n}_free(G_{n}_h *h) {{ gort_afree(&G_{n}_ar, (void *)h, (void *)G_{n}_body(h), sizeof(G_{n})); }}\n",
+                n = n
+            ));
+            if atomic_refs() {
+                continue;   // a `ref` object has the shared layout
+            }
+            out.push_str(&format!(
+                "#define G_{n}_PS GORT_PSTRIDE_A(sizeof(G_{n}), _Alignof(G_{n}))\n\
+#define G_{n}_PN GORT_PN(G_{n}_PS)\n\
+static gort_shared G_{n}_psh;\n\
+static __thread gort_arena G_{n}_par = {{ .shared = &G_{n}_psh, .batch = G_{n}_PN, .off = GORT_POFF(G_{n}_PN), .stride = G_{n}_PS }};\n\
+static inline G_{n} *G_{n}_body_p(G_{n}_h_p *h) {{ return (G_{n} *)gort_pbody((void *)h, GORT_POFF(G_{n}_PN), G_{n}_PS); }}\n\
+static inline G_{n}_h_p *G_{n}_new_p(void) {{ void *b; G_{n}_h_p *h = (G_{n}_h_p *)gort_pnew(&G_{n}_par, G_{n}_PN, GORT_POFF(G_{n}_PN), G_{n}_PS, sizeof(G_{n}), &b); memset(b, 0, sizeof(G_{n})); return h; }}\n\
+static inline void G_{n}_free_p(G_{n}_h_p *h) {{ gort_pfree(&G_{n}_par, (void *)h, (void *)G_{n}_body_p(h), sizeof(G_{n})); }}\n",
                 n = n
             ));
         }
@@ -339,8 +352,8 @@ static inline void G_{n}_free(G_{n}_h *h) {{ gort_afree(&G_{n}_ar, (void *)h, (v
 
     fn emit_prototypes(&self, out: &mut String) {
         for s in &self.prog.structs {
-            let h = if s.is_extern || s.region { format!("G_{}*", s.name) } else { format!("G_{}_h*", s.name) };
-            out.push_str(&format!("static void G_{0}_release({1} p);\nstatic void G_{0}_release_p({1} p);\n", s.name, h));
+            let (h, hp) = if s.is_extern || s.region { (format!("G_{}*", s.name), format!("G_{}*", s.name)) } else { (format!("G_{}_h*", s.name), format!("G_{}_h{}*", s.name, lsfx(&Share::Plain))) };
+            out.push_str(&format!("static void G_{0}_release({1} p);\nstatic void G_{0}_release_p({2} p);\n", s.name, h, hp));
             if s.needs_drop {
                 out.push_str(&format!("static void G_{0}_drop(G_{0}* s);\n", s.name));
                 out.push_str(&format!("static void G_{0}_copy(G_{0}* d, const G_{0}* s);\n", s.name));
@@ -370,14 +383,14 @@ static inline void G_{n}_free(G_{n}_h *h) {{ gort_afree(&G_{n}_ar, (void *)h, (v
 
     fn field_copy_line(&self, ty: &Ty, fc: &str) -> String {
         match ty {
-            Ty::Ref(t, sh) => format!("d->{0} = ({1}){2}(s->{0});", fc, hty(self.prog, *t), retain_fn(self.prog, *t, sh)),
+            Ty::Ref(t, sh) => format!("d->{0} = ({1}){2}(s->{0});", fc, hty(self.prog, *t, sh), retain_fn(self.prog, *t, sh)),
             Ty::Str => format!("d->{0} = gort_str_retain(s->{0});", fc),
             Ty::Arr(_, sh) => format!("d->{0} = gort_arr_retain{1}(s->{0});", fc, sfx(sh)),
             Ty::Struct(t) if self.prog.structs[*t].needs_drop => {
                 format!("G_{}_copy(&d->{}, &s->{});", self.prog.structs[*t].name, fc, fc)
             }
             Ty::Opt(i) if i.is_handle() => match &**i {
-                Ty::Ref(t, sh) => format!("d->{0} = s->{0} ? ({1}){2}(s->{0}) : NULL;", fc, hty(self.prog, *t), retain_fn(self.prog, *t, sh)),
+                Ty::Ref(t, sh) => format!("d->{0} = s->{0} ? ({1}){2}(s->{0}) : NULL;", fc, hty(self.prog, *t, sh), retain_fn(self.prog, *t, sh)),
                 Ty::Str => format!("d->{0} = s->{0} ? gort_str_retain(s->{0}) : NULL;", fc),
                 _ => format!("d->{0} = s->{0} ? gort_arr_retain{1}(s->{0}) : NULL;", fc, asfx(i)),
             },
@@ -448,12 +461,13 @@ static inline void G_{n}_free(G_{n}_h *h) {{ gort_afree(&G_{n}_ar, (void *)h, (v
                     }
                     out.push_str("        gort_free(p);\n    }\n}\n");
                 } else {
-                    out.push_str(&format!("static void G_{}_release{}(G_{}_h* p) {{\n", n, suffix, n));
+                    let l = if suffix.is_empty() { "" } else { lsfx(&Share::Plain) };
+                    out.push_str(&format!("static void G_{}_release{}(G_{}_h{}* p) {{\n", n, suffix, n, l));
                     out.push_str(&format!("    if (p && gort_crelease_{}(p)) {{\n", last));
                     if s.needs_drop {
-                        out.push_str(&outside(format!("G_{}_body(p)", n), format!("        G_{}_drop(G_{}_body(p));\n", n, n)));
+                        out.push_str(&outside(format!("G_{}_body{}(p)", n, l), format!("        G_{}_drop(G_{}_body{}(p));\n", n, n, l)));
                     }
-                    out.push_str(&format!("        G_{}_free(p);\n    }}\n}}\n", n));
+                    out.push_str(&format!("        G_{}_free{}(p);\n    }}\n}}\n", n, l));
                 }
             }
         }
@@ -469,9 +483,14 @@ fn is_arena(prog: &Program, s: usize) -> bool {
 fn is_region(prog: &Program, s: usize) -> bool {
     prog.structs[s].region
 }
+/// An ordinary struct has two layouts, and a handle's C type says which: `G_T_h` has the 16-byte count entry with a lock, `G_T_h_p` (a `ref` object)
+/// a 4-byte count (gort_rt0.h, "plain layout"). This is the suffix of the handle type and of the `new`, `body` and `free` functions.
+fn lsfx(sh: &Share) -> &'static str {
+    if atomic_refs() { "" } else { sfx(sh) }
+}
 /// The C type of a handle to struct `s`.
-fn hty(prog: &Program, s: usize) -> String {
-    if is_arena(prog, s) { format!("G_{}_h*", prog.structs[s].name) } else { format!("G_{}*", prog.structs[s].name) }
+fn hty(prog: &Program, s: usize, sh: &Share) -> String {
+    if is_arena(prog, s) { format!("G_{}_h{}*", prog.structs[s].name, lsfx(sh)) } else { format!("G_{}*", prog.structs[s].name) }
 }
 /// The function that takes another count on a handle to struct `s`.
 fn retain_fn(prog: &Program, s: usize, sh: &Share) -> String {
@@ -481,16 +500,16 @@ fn retain_fn(prog: &Program, s: usize, sh: &Share) -> String {
     format!("{}{}", if is_arena(prog, s) { "gort_cretain" } else { "gort_retain" }, sfx(sh))
 }
 /// The C expression for the body `G_T*` of handle `h`.
-fn body_of(prog: &Program, s: usize, h: &str) -> String {
-    if is_arena(prog, s) { format!("G_{}_body({})", prog.structs[s].name, h) } else { h.to_string() }
+fn body_of(prog: &Program, s: usize, sh: &Share, h: &str) -> String {
+    if is_arena(prog, s) { format!("G_{}_body{}({})", prog.structs[s].name, lsfx(sh), h) } else { h.to_string() }
 }
 /// A new counted object of struct `s`, zeroed, count 1.
-fn new_obj(prog: &Program, s: usize) -> String {
+fn new_obj(prog: &Program, s: usize, sh: &Share) -> String {
     let n = &prog.structs[s].name;
     if is_region(prog, s) {
         return format!("(G_{0}*)gort_rg_new_obj(sizeof(G_{0}))", n);
     }
-    if is_arena(prog, s) { format!("G_{}_new()", n) } else { format!("(G_{0}*)gort_new(sizeof(G_{0}))", n) }
+    if is_arena(prog, s) { format!("G_{}_new{}()", n, lsfx(sh)) } else { format!("(G_{0}*)gort_new(sizeof(G_{0}))", n) }
 }
 
 /// A `Ref` parameter that its function only borrows (it never stores, returns or counts it: sema's `borrowed`) is passed as the BODY pointer
@@ -588,7 +607,7 @@ fn ctype(prog: &Program, t: &Ty) -> String {
         Ty::F64 => "double".into(),
         Ty::Str => "gort_str*".into(),
         Ty::Struct(s) => format!("G_{}", prog.structs[*s].name),
-        Ty::Ref(s, _) => hty(prog, *s),
+        Ty::Ref(s, sh) => hty(prog, *s, sh),
         Ty::Arr(_, _) => "gort_arr*".into(),
         Ty::Obj(s) => format!("G_{}", prog.structs[*s].name),
         Ty::Opt(i) if i.is_handle() => ctype(prog, i),
@@ -747,11 +766,11 @@ impl<'a> FnGen<'a> {
             return c;
         }
         match &e.ty {
-            Ty::Ref(s, _) if is_arena(self.prog, *s) => body_of(self.prog, *s, &c),
+            Ty::Ref(s, sh) if is_arena(self.prog, *s) => body_of(self.prog, *s, sh, &c),
             Ty::Opt(i) => match &**i {
-                Ty::Ref(s, _) if is_arena(self.prog, *s) => {
+                Ty::Ref(s, sh) if is_arena(self.prog, *s) => {
                     let h = self.hold(Val { c, own: None }, &e.ty);
-                    format!("({0} ? {1} : NULL)", h.c, body_of(self.prog, *s, &h.c))
+                    format!("({0} ? {1} : NULL)", h.c, body_of(self.prog, *s, sh, &h.c))
                 }
                 _ => c,
             },
@@ -899,7 +918,7 @@ impl<'a> FnGen<'a> {
                 let t = self.tmp();
                 let cn = self.prog.structs[*s].name.clone();
                 let _ = cn;
-                self.line(format!("{0} {1} = ({0}){3}({2});", hty(self.prog, *s), t, v.c, retain_fn(self.prog, *s, sh)));
+                self.line(format!("{0} {1} = ({0}){3}({2});", hty(self.prog, *s, sh), t, v.c, retain_fn(self.prog, *s, sh)));
                 t
             }
             Ty::Str => {
@@ -928,7 +947,7 @@ impl<'a> FnGen<'a> {
                 let t = self.tmp();
                 let cty = self.ct(ty);
                 let r = match &**i {
-                    Ty::Ref(s, sh) => format!("({}){}({})", hty(self.prog, *s), retain_fn(self.prog, *s, sh), v.c),
+                    Ty::Ref(s, sh) => format!("({}){}({})", hty(self.prog, *s, sh), retain_fn(self.prog, *s, sh), v.c),
                     Ty::Str => format!("gort_str_retain({})", v.c),
                     _ => format!("gort_arr_retain{}({})", asfx(i), v.c),
                 };
@@ -1092,7 +1111,7 @@ impl<'a> FnGen<'a> {
                 let sn = self.prog.structs[*sid].name.clone();
                 let name = self.var_c[*id].clone();
                 if counted {
-                    self.line(format!("{} {};", hty(self.prog, *sid), name));
+                    self.line(format!("{} {};", hty(self.prog, *sid, &vsh), name));
                 } else {
                     self.line(format!("G_{} {};", sn, name));
                 }
@@ -1101,8 +1120,8 @@ impl<'a> FnGen<'a> {
                 self.push_frame();
                 let fs = self.eval_fields(fields);
                 let (acc, _) = if counted {
-                    self.line(format!("{0} = {1};", name, new_obj(self.prog, *sid)));
-                    (format!("{}->", body_of(self.prog, *sid, &name)), 0)
+                    self.line(format!("{0} = {1};", name, new_obj(self.prog, *sid, &vsh)));
+                    (format!("{}->", body_of(self.prog, *sid, &vsh, &name)), 0)
                 } else {
                     (format!("{}.", name), 0)
                 };
@@ -1389,7 +1408,7 @@ impl<'a> FnGen<'a> {
                     let (cty, rel) = match &target.ty {
                         Ty::Ref(sid, sh) => {
                             let sn = self.prog.structs[*sid].name.clone();
-                            (hty(self.prog, *sid), format!("G_{}_release{}", sn, sfx(sh)))
+                            (hty(self.prog, *sid, sh), format!("G_{}_release{}", sn, sfx(sh)))
                         }
                         Ty::Arr(_, sh) => ("gort_arr*".to_string(), format!("gort_arr_release{}", sfx(sh))),
                         _ => unreachable!(),
@@ -1477,10 +1496,10 @@ impl<'a> FnGen<'a> {
                 let fs = self.eval_fields(fields);
                 let sn = self.prog.structs[*sid].name.clone();
                 let t = self.tmp();
-                self.line(format!("{} {} = {};", hty(self.prog, *sid), t, new_obj(self.prog, *sid)));
+                self.line(format!("{} {} = {};", hty(self.prog, *sid, &Share::Shared), t, new_obj(self.prog, *sid, &Share::Shared)));
                 for (idx, o) in fs {
                     let fname = field_c(&self.prog.structs[*sid].fields[idx].name);
-                    self.line(format!("{}->{} = {};", body_of(self.prog, *sid, &t), fname, o));
+                    self.line(format!("{}->{} = {};", body_of(self.prog, *sid, &Share::Shared, &t), fname, o));
                     self.unregister(&o);
                 }
                 self.line(format!(
@@ -1543,7 +1562,7 @@ impl<'a> FnGen<'a> {
                     let vty = self.f.vars[c.var].ty.clone();
                     let name = self.declare(c.var, &vty);
                     match &vty {
-                        Ty::Ref(s, _) => self.line(format!("{} = ({})gort_exc.obj; gort_exc.obj = NULL;", name, hty(self.prog, *s))),
+                        Ty::Ref(s, sh) => self.line(format!("{} = ({})gort_exc.obj; gort_exc.obj = NULL;", name, hty(self.prog, *s, sh))),
                         _ => self.line(format!("{} = gort_exc; gort_exc.obj = NULL;", name)),
                     }
                     self.scopes.push(Vec::new());
@@ -1628,18 +1647,18 @@ impl<'a> FnGen<'a> {
                 // a handle may be null: using it is a NullValue exception where the function can throw one, else a trap
                 if matches!(r.ty, Ty::Ref(_, _)) && !matches!(r.kind, EK::CName(_)) {
                     let h = self.hold(Val { c: rv.c, own: None }, &r.ty);
-                    let Ty::Ref(rs, _) = &r.ty else { unreachable!() };
+                    let Ty::Ref(rs, rsh) = &r.ty else { unreachable!() };
                     let handled = self.handles_null();
                     if handled {
                         self.null_throw(format!("!{}", h.c));
-                        Val::plain(format!("(*{})", body_of(self.prog, *rs, &h.c)))
+                        Val::plain(format!("(*{})", body_of(self.prog, *rs, rsh, &h.c)))
                     } else {
                         let cty = self.ct(&r.ty);
-                        Val::plain(format!("(*{})", body_of(self.prog, *rs, &format!("({})gort_nn({})", cty, h.c))))
+                        Val::plain(format!("(*{})", body_of(self.prog, *rs, rsh, &format!("({})gort_nn({})", cty, h.c))))
                     }
-                } else if let Ty::Ref(rs, _) = &r.ty {
+                } else if let Ty::Ref(rs, rsh) = &r.ty {
                     // a C name that already holds a handle (a pinned owner): not null-checked, but still a handle
-                    Val::plain(format!("(*{})", body_of(self.prog, *rs, &rv.c)))
+                    Val::plain(format!("(*{})", body_of(self.prog, *rs, rsh, &rv.c)))
                 } else {
                     Val::plain(format!("(*{})", rv.c))
                 }
@@ -1648,7 +1667,7 @@ impl<'a> FnGen<'a> {
             EK::ObjPlace(id) => {
                 if self.f.vars[*id].converted {
                     let sid = match &self.f.vars[*id].ty { Ty::Obj(s) | Ty::Ref(s, _) => *s, t => unreachable!("object variable of type {:?}", t) };
-                    Val::plain(format!("(*{})", body_of(self.prog, sid, &self.var_c[*id])))
+                    Val::plain(format!("(*{})", body_of(self.prog, sid, &self.f.vars[*id].conv_share, &self.var_c[*id])))
                 } else {
                     Val::plain(self.var_c[*id].clone())
                 }
@@ -1766,7 +1785,7 @@ impl<'a> FnGen<'a> {
                 let v = self.expr(inner);
                 let o = self.own_value(v, &inner.ty);
                 let t = self.tmp();
-                self.line(format!("{0} {1} = {2}; *{3} = {4};", hty(self.prog, *s), t, new_obj(self.prog, *s), body_of(self.prog, *s, &t), o));
+                self.line(format!("{0} {1} = {2}; *{3} = {4};", hty(self.prog, *s, bsh), t, new_obj(self.prog, *s, bsh), body_of(self.prog, *s, bsh, &t), o));
                 self.unregister(&o);
                 self.register_temp(&t, format!("G_{}_release{}({});", sn, sfx(bsh), t));
                 Val { c: t.clone(), own: Some(t) }
@@ -2046,10 +2065,10 @@ impl<'a> FnGen<'a> {
                 let fs = if is_region(self.prog, *sid) { self.eval_region_fields(*sid, fields) } else { self.eval_fields(fields) };
                 let sn = self.prog.structs[*sid].name.clone();
                 let t = self.tmp();
-                self.line(format!("{} {} = {};", hty(self.prog, *sid), t, new_obj(self.prog, *sid)));
+                self.line(format!("{} {} = {};", hty(self.prog, *sid, nsh), t, new_obj(self.prog, *sid, nsh)));
                 for (idx, o) in fs {
                     let fname = field_c(&self.prog.structs[*sid].fields[idx].name);
-                    self.line(format!("{}->{} = {};", body_of(self.prog, *sid, &t), fname, o));
+                    self.line(format!("{}->{} = {};", body_of(self.prog, *sid, nsh, &t), fname, o));
                     if is_region(self.prog, *sid) && is_ref_field(&self.prog.structs[*sid].fields[idx].ty) {
                         // an internal ref: not counted, so the hold the temporary took stays with it and goes at the end of the statement
                         self.line(format!("gort_rg_chk({}, {});", t, o));
@@ -2267,7 +2286,7 @@ impl<'a> FnGen<'a> {
         self.line(format!("if ({}) {{", cond));
         self.ind += 1;
         let t = self.tmp();
-        self.line(format!("{} {} = {};", hty(self.prog, sid), t, new_obj(self.prog, sid)));
+        self.line(format!("{} {} = {};", hty(self.prog, sid, &Share::Shared), t, new_obj(self.prog, sid, &Share::Shared)));
         self.line(format!(
             "gort_exc.obj = {}; gort_exc.id = {}; gort_exc.name = \"{}\"; gort_exc.rel = (void (*)(void*))G_{}_release;",
             t,

@@ -104,8 +104,10 @@ later as a diagnostic and an optimisation (it removes the check) without changin
 
 ## `ref`, `shared` and extern kinds (done)
 
-`Ty::Ref` and `Ty::Arr` carry a `Share`. A `ref T` object is a plain count and no lock (`gort_retain_p`, `G_T_release_p`), a `shared T` the atomic count and
-lock as before; arrays have the same two layouts (`gort_arr_retain_p`, `gort_arr_release_p`). The rules, with the checks in `sema.rs` (`check_layouts`, `resolve_qualified`, the capture check in
+`Ty::Ref` and `Ty::Arr` carry a `Share`. A `ref T` object is a plain count and no lock (`gort_cretain_p`, `G_T_release_p`), a `shared T` the atomic count and
+lock as before. For an ordinary struct the two have different count entries and different C handle types, so the C compiler rejects most mix-ups: `G_T_h` (shared) points at a 16-byte
+entry, `G_T_h_p` (`ref`) at a 4-byte count. That count sticks at 4,294,967,295 instead of wrapping: the object is then never freed, its `cleanup()` does not run, and the program
+warns once. A free `ref` slot is linked through its body, so those bodies are at least 16 bytes apart; arrays have the same two layouts (`gort_arr_retain_p`, `gort_arr_release_p`). The rules, with the checks in `sema.rs` (`check_layouts`, `resolve_qualified`, the capture check in
 `lower_lambda`) and `share.rs` (a `ref` object needs no block): [sharing](../sharing.md). `extern sync struct` promises the C code synchronises itself; a
 plain `extern struct` is checked like a Gort type, with `reads fn` and `writes fn` giving each method's use of its receiver (unmarked: writes). The runtime
 declarations are all `extern sync` except `Mapping` and `Crc32`. A free function with `any` in its signature is declared twice (`f` and `f__shared`) and a call

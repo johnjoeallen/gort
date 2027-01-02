@@ -216,3 +216,22 @@ fn arena_blocks_without_teardown() {
     let at = c.match_indices(" g_inWrapper(").map(|(i, _)| i).find(|&i| c[i..].lines().next().unwrap().ends_with('{')).expect("no g_inWrapper");
     assert!(!c[at..].split("\n}\n").next().unwrap().contains("gort_sec_leave_bulk("), "`inWrapper` must keep its drops");
 }
+
+/// A `ref` object's 4-byte count sticks at its maximum instead of wrapping: the object is never freed, and the program says so once.
+#[test]
+fn plain_count_sticks() {
+    let dir = std::env::temp_dir().join(format!("gortc-test-{}-stick", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (src, c, exe) = (dir.join("s.gort"), dir.join("s.c"), dir.join("s"));
+    std::fs::write(&src, "package main\nstruct L { v: i32 }\nstruct H { a: ref L, b: ref L, c: ref L, d: ref L }\nfn f() {\n    ref L l = new L { v: 7 }\n    ref H h = new H { a: l, b: l, c: l, d: l }\n    println(h.d.v)\n}\nfn main() {\n    f()\n    f()\n}\n").unwrap();
+    let r = Command::new(gortc()).arg("emit").arg(&src).output().unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    std::fs::write(&c, &r.stdout).unwrap();
+    let b = Command::new("cc").args(["-std=gnu11", "-fwrapv", "-w", "-DGORT_PCOUNT_MAX=4u"]).arg(&c).arg("-o").arg(&exe).arg("-lpthread").output().unwrap();
+    assert!(b.status.success(), "{}", String::from_utf8_lossy(&b.stderr));
+    let r = Command::new(&exe).output().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(r.status.success());
+    assert_eq!(String::from_utf8_lossy(&r.stdout), "7\n7\n");
+    assert_eq!(String::from_utf8_lossy(&r.stderr).matches("it will never be freed").count(), 1);
+}

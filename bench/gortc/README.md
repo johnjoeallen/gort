@@ -13,13 +13,13 @@
 
 ## Reading the result
 
-- `--atomic-refs` makes the `ref` column equal the `shared` column in every workload that has no extra `sync` (store 7248 against 7241, alloc 13937
-  against 13933), so the flag does what it says and any program can be measured both ways. It does not add `sync` blocks to source that has none, so
-  the `list` row differs by exactly those locks (37.8 ns atomic counts only, 68.2 ns with the locks).
+- `--atomic-refs` makes the `ref` column equal the `shared` column in every workload that has no extra `sync` (store 7247 against 7239, alloc 4523
+  against 4533), so the flag does what it says and any program can be measured both ways. It does not add `sync` blocks to source that has none, so
+  the `list` row differs by exactly those locks (28.0 ns atomic counts only, 58.1 ns with the locks).
 - The cost is the atomic read-modify-write: about 3.6 ns per retain or release here (7.2 ns for the pair). It is a per-core cost, not a contention
   cost. Nothing here has two threads touching one object, which is where a shared object gets much worse (see `rcmodel` and `docs/architecture/contention.md`).
-- `alloc` differs by 3.6 ns because the allocation count and the release use the atomic and the plain forms; both pay the same atomic live-object counter that
-  gortc keeps for its leak check, which is why this gap is smaller than the others. Removing that counter from a release build would widen it.
+- `alloc` and `list` on a `ref` pay for the smaller layout (a 4-byte count, free slots linked through the body): on the same day the compiler before it gave 1.1 ns and
+  5.5 ns, against 1.7 ns and 6.5 ns now. The loop frees and reuses one slot, which is the worst case; binary-trees as a whole is about 3% slower and holds 41% less.
 - A function argument that the callee only reads is lent without a count, so passing a handle costs nothing in either layout; `store` is the workload that
   shows the count traffic.
 
