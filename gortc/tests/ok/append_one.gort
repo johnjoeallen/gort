@@ -1,0 +1,46 @@
+// append of one element: the inline path writes one element of each type, and growth past 64 KB in each kind of
+// arena block (where the new run is not cleared first) keeps every element and leaves the unused rest zero
+package t
+fn fill(n: i64): i64 {
+    var a = Array<u8>()
+    var b = Array<i16>()
+    var c = Array<i32>()
+    var d = Array<i64>()
+    var e = Array<f64>()
+    var f = Array<bool>()
+    let small: u8 = 7
+    var i: i64 = 0
+    while (i < n) {
+        a.append((i % 251) as u8)
+        b.append((i % 30000) as i16)
+        c.append(i as i32)
+        d.append(small as i64 + i)
+        e.append(i as f64)
+        f.append(i % 3 == 0)
+        i += 1
+    }
+    d.append(small as i64)
+    var bad: i64 = 0
+    i = 0
+    while (i < n) {
+        let k = i as usize
+        if (a[k] != (i % 251) as u8 || b[k] != (i % 30000) as i16 || c[k] != i as i32) { bad += 1 }
+        if (d[k] != i + 7 || e[k] != i as f64 || f[k] != (i % 3 == 0)) { bad += 1 }
+        i += 1
+    }
+    var k = a.length()
+    while (k < a.capacity()) { if (a[k] != 0) { bad += 1 } ; k += 1 }
+    return bad * 1000000 + d[n as usize] * 100000 + a.length() as i64
+}
+fn main() {
+    println(fill(70000))
+    for (r in 0..2) {
+        heap { println(fill(70000)) }
+        secured { println(fill(70000)) }
+        stack { println(fill(70000)) }
+    }
+    let names = Array<String?>()
+    for (i in 0..300) { names.append("n" + str(i)) }
+    println(names[299])
+    println(names.length())
+}

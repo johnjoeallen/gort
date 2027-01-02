@@ -1948,7 +1948,7 @@ impl<'a> FnGen<'a> {
                     let t = self.tmp();
                     let cty = self.ct(&args[1].ty);
                     self.line(format!("{} {} = {};", cty, t, b.c));
-                    self.line(format!("gort_arr_append({}, &{}, 1);", a.c, t));
+                    self.line(format!("gort_arr_append1({}, &{}, sizeof({}));", a.c, t, t));
                     return Val::plain("");
                 }
                 if *name == "arrContains" || *name == "arrRemove" {
