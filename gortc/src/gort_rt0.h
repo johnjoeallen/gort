@@ -960,10 +960,17 @@ static inline void gort_pool_free(void *p, size_t n) {   /* n is the size it was
 
 typedef struct gort_str { size_t strong; size_t len; const uint8_t *data; bool perm; } gort_str;
 
-static inline gort_str *gort_str_retain(gort_str *s) { if (!s->perm && !gort_is_stack(s)) __atomic_fetch_add(&s->strong, 1, __ATOMIC_RELAXED); return s; }
+/* A String is shared freely between threads, so its count is atomic, except in a private arena: nothing made in an arena block can leave it, and the
+ * compiler refuses a block that spawns, calls a function value or gives C something to keep, directly or through a callee (src/secure.rs). So only
+ * the vthread in the block ever holds a handle to such a String, and a vthread that parks does not run in two places. */
+static inline gort_str *gort_str_retain(gort_str *s) {
+    if (s->perm || gort_is_stack(s)) return s;
+    if (gort_is_sec(s)) s->strong++; else __atomic_fetch_add(&s->strong, 1, __ATOMIC_RELAXED);
+    return s;
+}
 static inline void gort_str_release(gort_str *s) {
     if (s->perm || gort_is_stack(s)) return;                       /* a stack arena's: nothing to count, the block takes it */
-    if (__atomic_sub_fetch(&s->strong, 1, __ATOMIC_ACQ_REL) == 0) { GORT_SEC_COUNT(s, -1); gort_pool_free(s, sizeof(gort_str) + s->len + 1); gort_tlc_add(-1); }
+    if ((gort_is_sec(s) ? --s->strong : __atomic_sub_fetch(&s->strong, 1, __ATOMIC_ACQ_REL)) == 0) { GORT_SEC_COUNT(s, -1); gort_pool_free(s, sizeof(gort_str) + s->len + 1); gort_tlc_add(-1); }
 }
 static gort_str *gort_str_make(const uint8_t *data, size_t len) {
     gort_str *s = (gort_str *)gort_pool_alloc(sizeof(gort_str) + len + 1);
@@ -989,8 +996,15 @@ static gort_str *gort_str_concat(const gort_str *a, const gort_str *b) {
 static inline bool gort_str_eq(const gort_str *a, const gort_str *b) {
     return a->len == b->len && (a->len == 0 || memcmp(a->data, b->data, a->len) == 0);
 }
-static gort_str *gort_str_from_i(long long v) { char b[32]; int n = snprintf(b, sizeof b, "%lld", v); return gort_str_make((const uint8_t *)b, (size_t)n); }
-static gort_str *gort_str_from_u(unsigned long long v) { char b[32]; int n = snprintf(b, sizeof b, "%llu", v); return gort_str_make((const uint8_t *)b, (size_t)n); }
+/* decimal digits by hand: snprintf was about a third of the time of a request that formats numbers */
+static gort_str *gort_str_from_dec(unsigned long long u, bool neg) {
+    char b[24], *e = b + sizeof b, *p = e;
+    do *--p = (char)('0' + u % 10); while (u /= 10);
+    if (neg) *--p = '-';
+    return gort_str_make((const uint8_t *)p, (size_t)(e - p));
+}
+static gort_str *gort_str_from_i(long long v) { return gort_str_from_dec(v < 0 ? 0 - (unsigned long long)v : (unsigned long long)v, v < 0); }
+static gort_str *gort_str_from_u(unsigned long long v) { return gort_str_from_dec(v, false); }
 static gort_str *gort_str_from_f(double v) { char b[40]; int n = snprintf(b, sizeof b, "%g", v); return gort_str_make((const uint8_t *)b, (size_t)n); }
 static gort_str *gort_str_from_b(bool v) { return gort_str_make((const uint8_t *)(v ? "true" : "false"), v ? 4 : 5); }
 

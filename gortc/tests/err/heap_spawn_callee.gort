@@ -1,0 +1,9 @@
+// error: which calls the C function `spawnTask`
+// error: may keep its fn
+// The count of a String in an arena is not atomic, so no block may start another thread of control, however deep the call.
+package t
+extern fn spawnTask(body: fn())
+fn work(s: String) { println(s) }
+fn start(s: String) { spawn work(s) }
+fn middle(s: String) { start(s) }
+fn main() { heap { middle("a" + str(1)) } }
