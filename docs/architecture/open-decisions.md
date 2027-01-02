@@ -502,7 +502,7 @@ Before and after, in ms (`cc -O1`, median of 5; integers are also formatted with
 | 3M joined strings, dropped out of order | 87 -> 56 | 95 -> 46 | 95 -> 44 | 88 -> 40 |
 | replace one value | 88 -> 56 | 95 -> 45 | 94 -> 47 | 144 -> 96 |
 
-One workload is still slower in an arena: appending 20M bytes to one array takes 37 ms against 29 ms at `-O1`, before and after. It has not been looked into.
+Appending 20M bytes to one array was still slower in an arena (37 against 29 ms at `-O1`), but not because of the arena: the ordinary heap took 40 ms at `-O2`, and the same `-O1` program sometimes 37. Each append was a call that called `memcpy` for one element. It is now inline while there is room: 11 to 18 ms in every mode at `-O1` and `-O2`, and which mode gets which end of that range changes between runs. An arena also no longer clears an array run over 64 KB before the array fills it (0.7 ms of the 37).
 
 **Memory and fragmentation.**
 

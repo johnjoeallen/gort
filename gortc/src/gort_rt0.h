@@ -269,7 +269,7 @@ static void *gort_sec_alloc(size_t n) {
 static inline int gort_sec_class(size_t n) { return n <= 32 ? 0 : 64 - __builtin_clzll((unsigned long long)(n - 1)) - 5; }
 /* the pool of an arena: string data and array runs */
 static void *gort_sec_pool_alloc(size_t n) {
-    if (n > GORT_SEC_UNIT) return gort_sec_alloc(n);
+    if (n > GORT_SEC_UNIT) return gort_sec_bump(n);                /* not zeroed, as gort_pool_alloc: every caller fills it */
     gort_sec *s = gort_sec_cur;
     if (s->stack) return gort_sec_bump(n);
     int c = gort_sec_class(n);
@@ -1336,6 +1336,15 @@ static void gort_arr_append(gort_arr *a, const void *src, size_t n) {
     while (a->len + n > a->cap) gort_arr_grow(a);
     if (n) memcpy((char *)a->data + a->len * a->esize, src, n * a->esize);
     a->len += n;
+}
+/* appends one element of `size` bytes (the array's element size, a constant where this is called): inline while there is room, so that the copy is
+ * one store and not a call to memcpy */
+static inline __attribute__((always_inline)) void gort_arr_append1(gort_arr *a, const void *src, size_t size) {
+    size_t n = a->len;
+    if (__builtin_expect(n < a->cap && !a->parent && a->strong == 1, 1)) {
+        memcpy((char *)a->data + n * size, src, size);
+        a->len = n + 1;
+    } else gort_arr_append(a, src, 1);
 }
 static void gort_arr_move(gort_arr *a, size_t lo, size_t hi, size_t to) {
     if (lo > hi || hi > a->cap || to > a->cap - (hi - lo)) gort_trap("moveWithin out of range");
